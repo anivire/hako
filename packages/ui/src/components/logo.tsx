@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { cn } from '@anivire/kata-ui'
 
-export type MascotMood = 'idle' | 'happy' | 'sleepy' | 'thinking' | 'error'
+export type MascotMood = 'idle' | 'happy' | 'sleepy' | 'error'
 
 const BODY = 'var(--logo)'
 const INK = 'var(--logo-ink)'
@@ -58,8 +58,6 @@ function Face({ mood, blink }: { mood: MascotMood; blink: boolean }) {
           <path d="M36 40Q40 45 44 40" />
         </g>
       )
-    case 'thinking':
-      return <PillEyes dx={1.8} dy={-2} height={10} />
     case 'error':
       return (
         <g fill="none" stroke={INK} strokeWidth={3.4} strokeLinecap="round">
@@ -72,32 +70,13 @@ function Face({ mood, blink }: { mood: MascotMood; blink: boolean }) {
   }
 }
 
-function Sparkle({ x, y, r, style }: { x: number; y: number; r: number; style?: CSSProperties }) {
-  return <path d={`M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z`} fill={BODY} style={style} />
-}
-
 function Extras({ mood, animated }: { mood: MascotMood; animated: boolean }) {
   switch (mood) {
-    case 'happy':
-      return (
-        <>
-          <Sparkle x={59} y={22} r={4.5} style={twinkle(animated)} />
-          <Sparkle x={4.5} y={32} r={3} style={twinkle(animated, 0.9)} />
-        </>
-      )
     case 'sleepy':
       return (
         <g fill="none" stroke={BODY} strokeLinecap="round" strokeLinejoin="round">
           <path d="M54 1.5H61L54 9H61" strokeWidth={2.6} style={twinkle(animated, 0.6)} />
           <path d="M47.5 8H52L47.5 12.5H52" strokeWidth={2.2} style={twinkle(animated)} />
-        </g>
-      )
-    case 'thinking':
-      return (
-        <g fill={BODY}>
-          <circle cx={56} cy={20} r={1.8} style={twinkle(animated)} />
-          <circle cx={58.6} cy={13.6} r={2.4} style={twinkle(animated, 0.3)} />
-          <circle cx={60.4} cy={6} r={3.1} style={twinkle(animated, 0.6)} />
         </g>
       )
     default:
