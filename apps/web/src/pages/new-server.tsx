@@ -336,7 +336,7 @@ function Wizard({ games }: { games: GameTemplate[] }) {
                 <Input id="server-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder={suggestion?.label || text(game.name)} autoFocus />
               </div>
             </Field>
-            <Field label={t('servers.memoryPick')} hint={t('servers.memoryMin', { size: sizeLabel(game.memory.min) })}>
+            <Field label={t('servers.memoryPick')} hint={t('servers.memoryMin', { size: sizeLabel(resolved.min) })}>
               <MemoryPicker value={mem} min={resolved.min} max={system.data?.memory} recommended={resolved.recommended ?? resolved.default} note={text(resolved.note)} onChange={setMemory} />
             </Field>
             <Field label={t('settings.cpu')} hint={cpu ? t('settings.cpuHint', { count: cpu }) : t('settings.cpuNone')}>

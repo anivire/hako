@@ -518,7 +518,13 @@ export function serverHeap(memory: number): number {
 }
 
 export function builtinVariables(memory: number): Record<string, string> {
-  return { SERVER_MEMORY: String(memory), SERVER_HEAP: String(serverHeap(memory)) }
+  const maxHeap = Math.max(Math.floor(memory / 2), memory - Math.max(512, Math.ceil(memory / 4)))
+  return {
+    SERVER_MEMORY: String(memory),
+    SERVER_HEAP: String(serverHeap(memory)),
+    SERVER_MAX_HEAP: String(maxHeap),
+    SERVER_INITIAL_HEAP: String(Math.max(1, Math.min(4096, Math.floor(maxHeap / 2)))),
+  }
 }
 
 export function startupLine(game: GameTemplate, values: Record<string, string>, memory: number): string | null {

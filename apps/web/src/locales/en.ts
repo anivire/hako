@@ -52,7 +52,7 @@ export const en: Messages = {
   },
   startup: {
     title: 'Startup line',
-    hint: 'How Java starts the server inside the container, flags as on flags.sh',
+    hint: 'Estimated command. The container may add flags or use a launch script.',
     next: 'After restart',
     current: 'Now',
     copy: 'Copy',

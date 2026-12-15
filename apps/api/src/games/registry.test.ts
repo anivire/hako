@@ -114,7 +114,9 @@ test('empty variables are not passed to the container, literal empty values are'
   const env = containerEnv(game, { ...vars, ...builtinVariables(4096) })
   assert.ok(env.includes('TYPE=MODRINTH'))
   assert.ok(env.includes('MODRINTH_MODPACK=better-mc-fabric-bmc2'))
-  assert.ok(env.includes('MEMORY=3456M'))
+  assert.ok(env.includes('INIT_MEMORY=1536M'))
+  assert.ok(env.includes('MAX_MEMORY=3072M'))
+  assert.ok(!env.some((e) => e.startsWith('MEMORY=')))
   assert.ok(!env.some((e) => e.startsWith('VERSION=') || e.startsWith('MODRINTH_VERSION=') || e.startsWith('CF_SLUG=')))
 })
 
@@ -129,7 +131,7 @@ test('server icons must be https URLs or image data URLs', () => {
 
 test('selected options add their own environment variables', () => {
   const game = gameTemplateSchema.parse(minecraft)
-  const aikar = containerEnv(game, resolveVariables(game, { EULA: 'true' }))
+  const aikar = containerEnv(game, resolveVariables(game, { EULA: 'true', JVM_FLAGS: 'aikar' }))
   assert.ok(aikar.includes('USE_AIKAR_FLAGS=true'))
   assert.ok(!aikar.some((e) => e.startsWith('JVM_OPTS=') || e.startsWith('USE_MEOWICE_FLAGS=')))
   const custom = containerEnv(game, resolveVariables(game, { EULA: 'true', JVM_FLAGS: 'meowice', JVM_OPTS: '-Dfile.encoding=UTF-8' }))
@@ -144,11 +146,19 @@ test('heap leaves room for the JVM and the startup line follows the settings', (
   assert.equal(serverHeap(2048), 1536)
   assert.equal(serverHeap(16384), 13888)
   const game = gameTemplateSchema.parse(minecraft)
-  const aikar = startupLine(game, { JVM_FLAGS: 'aikar', EXTRA_ARGS: '--forceUpgrade' }, 4096)!
-  assert.match(aikar, /^java -XX:\+UseG1GC .* -Daikars\.new\.flags=true -Xmx3456M -Xms3456M -jar server\.jar --forceUpgrade$/)
-  assert.ok(!aikar.includes('  '))
+  for (const [memory, initial, max] of [[1024, 256, 512], [8192, 3072, 6144], [12288, 4096, 9216], [15082, 4096, 11311]] as const) {
+    const vars = resolveVariables(game, { EULA: 'true', EXTRA_ARGS: '--forceUpgrade' })
+    const env = containerEnv(game, { ...vars, ...builtinVariables(memory) })
+    assert.ok(env.includes(`INIT_MEMORY=${initial}M`))
+    assert.ok(env.includes(`MAX_MEMORY=${max}M`))
+    assert.ok(!env.some((e) => e.startsWith('USE_AIKAR') || e.startsWith('USE_MEOWICE')))
+    const flags = env.find((e) => e.startsWith('JVM_XX_OPTS='))!.slice('JVM_XX_OPTS='.length)
+    assert.match(flags, /-XX:\+UseG1GC/)
+    assert.doesNotMatch(flags, /AlwaysPreTouch|UseAVX|UseLargePages/)
+    assert.equal(startupLine(game, vars, memory), `java ${flags} -Xmx${max}M -Xms${initial}M -jar server.jar --forceUpgrade`)
+  }
   const plain = startupLine(game, { JVM_FLAGS: 'none', SIMD: 'true', JVM_OPTS: '-Dfile.encoding=UTF-8' }, 2048)
-  assert.equal(plain, 'java --add-modules=jdk.incubator.vector -Xmx1536M -Xms1536M -Dfile.encoding=UTF-8 -jar server.jar')
+  assert.equal(plain, 'java --add-modules=jdk.incubator.vector -Xmx1536M -Xms768M -Dfile.encoding=UTF-8 -jar server.jar')
 })
 
 test('own .mrpack switches the image to the uploaded file', () => {

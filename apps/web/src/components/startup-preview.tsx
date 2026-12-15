@@ -55,7 +55,7 @@ export function StartupPreview({ game, values, memory, server }: { game: GameTem
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div className="text-[0.8125rem] font-medium">{t('startup.title')}</div>
-          <div className="text-xs text-muted-foreground">{t('startup.hint')}</div>
+          {mode === 'current' && running ? null : <div className="text-xs text-muted-foreground">{t('startup.hint')}</div>}
         </div>
         {running ? (
           <Segmented
