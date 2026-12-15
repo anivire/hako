@@ -808,9 +808,10 @@
         "en": "Extra JVM flags"
       },
       "description": {
-        "ru": "Добавляются к строке запуска, например -Dfile.encoding=UTF-8",
-        "en": "Appended to the startup line, for example -Dfile.encoding=UTF-8"
+        "ru": "Только флаги через пробел, каждый начинается с -, например -Dfile.encoding=UTF-8. Без java, -jar и имени файла",
+        "en": "Only flags separated by spaces, each starting with -, for example -Dfile.encoding=UTF-8. No java, -jar or file name"
       },
+      "pattern": "^(\\s*-(?!jar(\\s|$))\\S+)*\\s*$",
       "group": "startup"
     },
     {

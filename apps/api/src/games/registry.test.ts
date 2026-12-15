@@ -50,6 +50,9 @@ test('resolveVariables applies defaults and validates', () => {
   assert.throws(() => resolveVariables(game, {}), /VARIABLE_INVALID:EULA/)
   assert.throws(() => resolveVariables(game, { EULA: 'true', TYPE: 'BUKKIT' }), /VARIABLE_INVALID:TYPE/)
   assert.throws(() => resolveVariables(game, { EULA: 'true', JAVA: 'latest; rm -rf /' }), /VARIABLE_INVALID:JAVA/)
+  assert.equal(resolveVariables(game, { EULA: 'true', JVM_OPTS: '-Dfile.encoding=UTF-8 -XX:+UseZGC' }).JVM_OPTS, '-Dfile.encoding=UTF-8 -XX:+UseZGC')
+  assert.throws(() => resolveVariables(game, { EULA: 'true', JVM_OPTS: 'java -Xmx6G -jar server.jar nogui' }), /VARIABLE_INVALID:JVM_OPTS/)
+  assert.throws(() => resolveVariables(game, { EULA: 'true', JVM_OPTS: '-Xmx6G -jar server.jar' }), /VARIABLE_INVALID:JVM_OPTS/)
 })
 
 test('auto Java follows the Minecraft version', () => {
