@@ -91,6 +91,7 @@ export function errorMessage(error: unknown, t: TFunction): string {
     MODPACK_LINKED: 'errors.modpackLinked',
     MODPACK_NOT_LINKED: 'errors.modpackLinked',
     MODPACK_UNKNOWN: 'errors.modpackUnknown',
+    MODPACK_NOT_INSTALLED: 'errors.modpackNotInstalled',
     ADDONS_UNSUPPORTED: 'errors.addonsUnsupported',
     ADDON_NO_VERSION: 'errors.addonNoVersion',
     ADDON_DOWNLOAD_FAILED: 'errors.addonDownload',

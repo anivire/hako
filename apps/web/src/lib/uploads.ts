@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { MAX_UPLOAD_BYTES } from '@hako/shared'
 import { api } from './api'
 
 export type UploadStatus = 'queued' | 'uploading' | 'done' | 'error' | 'canceled'
@@ -57,6 +58,7 @@ function start(upload: Upload) {
   }
   xhr.onerror = () => finish({ status: 'error', error: '' })
   xhr.onabort = () => finish({ status: 'canceled' })
+  if (upload.file.size > MAX_UPLOAD_BYTES) return finish({ status: 'error', error: 'FILE_TOO_LARGE' })
   patch(upload.id, { status: 'uploading', xhr })
   xhr.send(upload.file)
 }

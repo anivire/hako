@@ -10,8 +10,8 @@ import { bodyLimit } from 'hono/body-limit'
 import { createMiddleware } from 'hono/factory'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { type Member, type Permission, type PortCheck, type QuickStats, type Server, type ServerAccess, backupLimitSchema, memberSchema, scheduleSchema, serverInviteCreateSchema, addonInstallSchema, addonToggleSchema, addonUpdateSchema, powerSchema, serverCreateSchema, serverUpdateSchema } from '@hako/shared'
-import { addonKind, addonSource, modpackStatus, addonUpdates, addonsOverview, installAddon, modpackBase, removeAddon, setAddonEnabled, updateAddons } from '../addons/manager'
+import { type Member, type Permission, type PortCheck, type QuickStats, type Server, type ServerAccess, MAX_UPLOAD_BYTES, backupLimitSchema, memberSchema, scheduleSchema, serverInviteCreateSchema, addonInstallSchema, addonToggleSchema, addonUpdateSchema, powerSchema, serverCreateSchema, serverUpdateSchema } from '@hako/shared'
+import { addonKind, addonSource, modpackStatus, addonUpdates, addonsOverview, installAddon, unlinkModpack, removeAddon, setAddonEnabled, updateAddons } from '../addons/manager'
 import { accessOf, allows, requiredPermission } from '../lib/access'
 import { db, now } from '../db/client'
 import { createInvite, deleteInvite, listInvites } from '../services/invites'
@@ -31,11 +31,12 @@ import { updateImage, updatesOf } from '../services/updates'
 import { createSchedule, deleteSchedule, listSchedules, runScheduleNow, updateSchedule } from '../services/schedules'
 import { backupBusy, backupFile, backupsOverview, createBackup, pruneBackups, removeBackups, restoreBackup } from '../services/backups'
 import { proxyMap, setMap, setMapShare, sharedServer } from '../services/map'
-import { MAX_EDIT_BYTES, listDir, makeDir, movePath, readText, removePath, resolveInside, writeFile } from '../services/files'
+import { packResponse, packServer, setPackShare } from '../services/pack'
+import { MAX_EDIT_BYTES, listDir, makeDir, movePath, readText, removePath, resolveInside, writeFile, writeUpload } from '../services/files'
 
 type ServerEnv = AppEnv & { Variables: { server: ServerRow; access: ServerAccess } }
 
-const MAX_UPLOAD = 512 * 1024 * 1024
+const MAX_WORLD_UPLOAD = 512 * 1024 * 1024
 const MAX_ICON = 5 * 1024 * 1024
 const ICON_HOSTS = new Set(['cdn.modrinth.com', 'gcdn.thunderstore.io', 'ccdn.thunderstore.io', 'images.steamusercontent.com', 'steamuserimages-a.akamaihd.net', 'mc-heads.net', 'minotar.net', 'media.forgecdn.net'])
 
@@ -284,8 +285,8 @@ export const serverRoutes = new Hono<ServerEnv>()
     await makeDir(c.get('server').id, pathQuery(c))
     return c.json({ ok: true })
   })
-  .post('/:id/files/upload', bodyLimit({ maxSize: MAX_UPLOAD, onError: () => badRequest('FILE_TOO_LARGE') }), async (c) => {
-    await writeFile(c.get('server').id, pathQuery(c), new Uint8Array(await c.req.arrayBuffer()))
+  .post('/:id/files/upload', bodyLimit({ maxSize: MAX_UPLOAD_BYTES, onError: () => badRequest('FILE_TOO_LARGE') }), async (c) => {
+    await writeUpload(c.get('server').id, pathQuery(c), c.req.raw.body)
     return c.json({ ok: true })
   })
   .post('/:id/files/move', async (c) => {
@@ -342,7 +343,7 @@ export const serverRoutes = new Hono<ServerEnv>()
     const { name } = await parseBody(c, z.object({ name: z.string().trim().min(1).max(64) }))
     return c.json(await selectWorld(c.get('server'), name))
   })
-  .post('/:id/worlds/upload', bodyLimit({ maxSize: MAX_UPLOAD, onError: () => badRequest('FILE_TOO_LARGE') }), async (c) => c.json(await uploadWorld(c.get('server'), (c.req.query('name') ?? '').slice(0, 200), new Uint8Array(await c.req.arrayBuffer()))))
+  .post('/:id/worlds/upload', bodyLimit({ maxSize: MAX_WORLD_UPLOAD, onError: () => badRequest('FILE_TOO_LARGE') }), async (c) => c.json(await uploadWorld(c.get('server'), (c.req.query('name') ?? '').slice(0, 200), new Uint8Array(await c.req.arrayBuffer()))))
   .get('/:id/worlds/:name/download', (c) => downloadWorld(c.get('server'), c.req.param('name')))
   .delete('/:id/worlds/:name', async (c) => c.json(await deleteWorld(c.get('server'), c.req.param('name'))))
   .get('/:id/schedules', (c) => c.json(listSchedules(c.get('server').id)))
@@ -355,7 +356,7 @@ export const serverRoutes = new Hono<ServerEnv>()
   .post('/:id/addons/unlink', async (c) => {
     const server = c.get('server')
     const game = requireGame(server.game)
-    const variables = resolveVariables(game, { ...server.variables, ...(await modpackBase(server)) }, server.variables)
+    const variables = resolveVariables(game, { ...server.variables, ...(await unlinkModpack(server)) }, server.variables)
     const row = db.update(servers).set({ variables }).where(eq(servers.id, server.id)).returning().get()
     return c.json(toServer(row, c.get('access')))
   })
@@ -381,6 +382,10 @@ export const serverRoutes = new Hono<ServerEnv>()
     return c.json(await addPlayer(c.get('server'), c.req.param('list'), name))
   })
   .delete('/:id/players/:list', async (c) => c.json(await removePlayer(c.get('server'), c.req.param('list'), c.req.query('name') ?? '')))
+  .post('/:id/addons/pack', async (c) => {
+    const { on } = await parseBody(c, z.object({ on: z.boolean() }))
+    return c.json(toServer(setPackShare(c.get('server'), on), c.get('access')))
+  })
   .get('/:id/addons/icon', async (c) => {
     const res = await fetch(iconUrl(c.req.query('url') ?? ''), { headers: { 'User-Agent': env.userAgent }, redirect: 'error', signal: AbortSignal.timeout(15_000) }).catch(() => null)
     const type = res?.headers.get('content-type') ?? ''
@@ -418,6 +423,10 @@ export const serverRoutes = new Hono<ServerEnv>()
   })
 
 export const shareRoutes = new Hono<AppEnv>()
+  .get('/pack/:token/*', (c) => {
+    const token = c.req.param('token')
+    return packResponse(packServer(token), token, c.req.path.slice(`/api/share/pack/${token}/`.length))
+  })
   .get('/map/:token', (c) => c.redirect(`${c.req.path}/`))
   .get('/map/:token/*', (c) => {
     const token = c.req.param('token')

@@ -14,6 +14,7 @@ import { MemoryPicker } from '../memory-picker'
 import { StartupPreview } from '../startup-preview'
 import { VariablesForm, focusVariable, groupOf, variableErrors, visibleVariables, withDefaults } from '../variables-form'
 import { useText } from '../../lib/i18n'
+import { resizeIcon } from '../../lib/icon'
 
 function Section({ icon, title, description, children }: { icon?: string; title: ReactNode; description?: ReactNode; children: ReactNode }) {
   return (
@@ -199,23 +200,6 @@ function DeleteServer({ name, pending, onConfirm }: { name: string; pending: boo
       </DialogContent>
     </Dialog>
   )
-}
-
-const ICON_SIZE = 128
-
-async function resizeIcon(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file)
-  const canvas = document.createElement('canvas')
-  canvas.width = ICON_SIZE
-  canvas.height = ICON_SIZE
-  const ctx = canvas.getContext('2d')!
-  const scale = Math.max(ICON_SIZE / bitmap.width, ICON_SIZE / bitmap.height)
-  const w = bitmap.width * scale
-  const h = bitmap.height * scale
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(bitmap, (ICON_SIZE - w) / 2, (ICON_SIZE - h) / 2, w, h)
-  bitmap.close()
-  return canvas.toDataURL('image/png')
 }
 
 function IconCard({ server, game }: { server: Server; game: GameTemplate }) {

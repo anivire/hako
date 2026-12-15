@@ -1,5 +1,10 @@
+import { randomBytes } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import type { FileEntry } from '@hako/shared'
 import { badRequest, notFound } from '../lib/http'
 import { serverDir } from '../runtime/instances'
@@ -57,6 +62,19 @@ export async function writeFile(serverId: string, relative: string, data: string
   const file = await resolveInside(serverId, relative, false)
   await fs.mkdir(path.dirname(file), { recursive: true })
   await fs.writeFile(file, data)
+}
+
+export async function writeUpload(serverId: string, relative: string, body: ReadableStream<Uint8Array> | null) {
+  const file = await resolveInside(serverId, relative, false)
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  const tmp = `${file}.upload-${randomBytes(4).toString('hex')}`
+  try {
+    await pipeline(body ? Readable.fromWeb(body as NodeReadableStream<Uint8Array>) : Readable.from([]), createWriteStream(tmp))
+    await fs.rename(tmp, file)
+  } catch (e) {
+    await fs.rm(tmp, { force: true })
+    throw e
+  }
 }
 
 export async function makeDir(serverId: string, relative: string) {

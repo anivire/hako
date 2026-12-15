@@ -31,6 +31,7 @@ import type {
   User,
   VariableOption,
 } from '@hako/shared'
+import { MAX_UPLOAD_BYTES } from '@hako/shared'
 
 export class ApiError extends Error {
   constructor(
@@ -113,7 +114,7 @@ export const api = {
   readFile: (id: string, path: string) => get<{ content: string }>(`${at(id)}/files/content?${p(path)}`),
   writeFile: (id: string, path: string, content: string) => request<{ ok: true }>('PUT', `${at(id)}/files/content?${p(path)}`, { content }),
   makeDir: (id: string, path: string) => request<{ ok: true }>('POST', `${at(id)}/files/folder?${p(path)}`),
-  upload: (id: string, path: string, file: Blob) => request<{ ok: true }>('POST', `${at(id)}/files/upload?${p(path)}`, file),
+  upload: (id: string, path: string, file: Blob) => (file.size > MAX_UPLOAD_BYTES ? Promise.reject(new ApiError(413, 'FILE_TOO_LARGE')) : request<{ ok: true }>('POST', `${at(id)}/files/upload?${p(path)}`, file)),
   uploadUrl: (id: string, path: string) => `/api${at(id)}/files/upload?${p(path)}`,
   movePath: (id: string, from: string, to: string) => request<{ ok: true }>('POST', `${at(id)}/files/move?${p(from)}`, { to }),
   removePath: (id: string, path: string) => request<{ ok: true }>('DELETE', `${at(id)}/files?${p(path)}`),
@@ -149,6 +150,7 @@ export const api = {
   removePlayer: (id: string, list: PlayerList, name: string) => request<{ via: 'console' | 'file' }>('DELETE', `${at(id)}/players/${list}?name=${encodeURIComponent(name)}`),
   addonIcon: (id: string, url: string) => `/api${at(id)}/addons/icon?url=${encodeURIComponent(url)}`,
   unlinkModpack: (id: string) => request<Server>('POST', `${at(id)}/addons/unlink`),
+  setPackShare: (id: string, on: boolean) => request<Server>('POST', `${at(id)}/addons/pack`, { on }),
   modpackStatus: (id: string) => get<ModpackStatus | null>(`${at(id)}/addons/modpack`),
   addonUpdates: (id: string) => get<AddonUpdate[]>(`${at(id)}/addons/updates`),
   updateAddons: (id: string, paths: string[]) => request<{ updated: number }>('POST', `${at(id)}/addons/update`, { paths }),

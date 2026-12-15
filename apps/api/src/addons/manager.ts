@@ -6,9 +6,10 @@ import { interpolate, serverGame } from '../games/registry'
 import { badRequest, fetchJson, notFound } from '../lib/http'
 import type { ServerRow } from '../runtime/instances'
 import { resolveInside } from '../services/files'
+import { type ModpackClient, type PackFile, modpackClient, uploadedMrpack } from './client-pack'
 import { download } from './download'
 import { curseforge } from './curseforge'
-import { modrinth } from './modrinth'
+import { gameVersion, modrinth } from './modrinth'
 import { thunderstore } from './thunderstore'
 import type { AddonContext, AddonSource, IdentifiedFile, ManagedSource } from './types'
 import { workshop } from './workshop'
@@ -26,7 +27,8 @@ function managed(server: ServerRow): { source: ManagedSource; ctx: AddonContext 
   return null
 }
 const DISABLED = '.disabled'
-const SCAN_DIRS = ['mods', 'plugins']
+const CLIENT_DIR = 'client'
+const SCAN_DIRS = ['mods', 'plugins', 'client/mods']
 const hashes = new Map<string, { key: string; sha1: string }>()
 
 interface ScannedFile {
@@ -114,7 +116,7 @@ async function load(server: ServerRow) {
 
 export async function addonsOverview(server: ServerRow): Promise<AddonsOverview> {
   const m = managed(server)
-  if (m) return { sources: [{ id: m.source.id, name: m.source.name, versions: false, updates: m.source.updatable }], entries: await m.source.list(server, m.ctx), modpack: false, loader: null, gameVersion: null }
+  if (m) return { sources: [{ id: m.source.id, name: m.source.name, versions: false, updates: m.source.updatable }], entries: await m.source.list(server, m.ctx), modpack: false, pack: false, loader: null, gameVersion: null }
   const { prepared, files, known } = await load(server)
   const entries: AddonEntry[] = files.map((f) => {
     const k = known.get(f.sha1)
@@ -133,6 +135,7 @@ export async function addonsOverview(server: ServerRow): Promise<AddonsOverview>
       addedAt: new Date(f.mtime).toISOString(),
     }
   })
+  if ((server.variables.PACK_SHARE || linked(server)) && packable(server)) entries.push(...(await withSides(server, files, entries)))
   const first = prepared[0]
   return {
     sources: [
@@ -144,9 +147,71 @@ export async function addonsOverview(server: ServerRow): Promise<AddonsOverview>
     ],
     entries,
     modpack: linked(server),
+    pack: packable(server),
     loader: first?.ctx.params.loader ?? null,
     gameVersion: first?.ctx.params.gameVersion ?? null,
   }
+}
+
+export function packable(server: ServerRow): boolean {
+  return !managed(server) && addonKind(server) === 'mods' && Boolean(serverGame(server)?.variables.some((v) => v.key === 'PACK_SHARE'))
+}
+
+async function addTree(out: Map<string, PackFile>, root: string) {
+  for (const e of await fs.readdir(root, { recursive: true, withFileTypes: true }).catch(() => [])) {
+    if (!e.isFile() || e.name.endsWith(DISABLED)) continue
+    const file = path.join(e.parentPath, e.name)
+    const rel = path.relative(root, file).split(path.sep).join('/')
+    const stat = await fs.stat(file)
+    out.set(rel, { path: rel, file, size: stat.size, sha1: await sha1(file, stat.size, stat.mtimeMs) })
+  }
+}
+
+export interface PackContents {
+  files: PackFile[]
+  minecraft: string | null
+  loader: string | null
+  loaderVersion: string | null
+}
+
+export async function packFiles(server: ServerRow): Promise<PackContents> {
+  if (!packable(server)) notFound('PACK_UNSUPPORTED')
+  const out = new Map<string, PackFile>()
+  const modpack = linked(server) ? await modpackClient(server) : null
+  let base: Omit<PackContents, 'files'>
+  if (modpack) {
+    for (const f of modpack.files) if (f.client !== false) out.set(f.path, f)
+    for (const dir of modpack.dirs) await addTree(out, dir)
+    base = { minecraft: modpack.minecraft, loader: modpack.loader, loaderVersion: modpack.loaderVersion }
+  } else {
+    const { prepared, files, known } = await load(server)
+    for (const f of files) if (f.enabled && f.path.startsWith('mods/') && !known.get(f.sha1)?.info.serverOnly) out.set(f.path, { path: f.path, file: await resolveInside(server.id, f.path, false), sha1: f.sha1 })
+    const ctx = prepared[0]?.ctx
+    base = { minecraft: ctx?.params.gameVersion ? await gameVersion(ctx) : null, loader: ctx?.params.loader?.toLowerCase() || null, loaderVersion: null }
+  }
+  await addTree(out, await resolveInside(server.id, CLIENT_DIR, false))
+  return { ...base, files: [...out.values()].sort((a, b) => a.path.localeCompare(b.path)) }
+}
+
+async function withSides(server: ServerRow, files: ScannedFile[], entries: AddonEntry[]): Promise<AddonEntry[]> {
+  const pack = await packFiles(server).catch(() => null)
+  if (!pack) return []
+  const isMod = (f: PackFile) => f.path.startsWith('mods/') && f.path.endsWith('.jar')
+  const forPlayers = new Set(pack.files.filter(isMod).map((f) => f.sha1))
+  const serverOnly = linked(server) ? ((await modpackClient(server))?.files.filter((f) => f.client === false && isMod(f)) ?? []) : []
+  const mods = [...pack.files.filter(isMod), ...serverOnly]
+  const bySha = new Map(files.map((f) => [f.path, f.sha1]))
+  for (const e of entries) e.side = e.path.startsWith(`${CLIENT_DIR}/`) ? 'client' : forPlayers.has(bySha.get(e.path)!) ? 'both' : 'server'
+  const present = new Set(files.map((f) => f.sha1))
+  const installed = files.some((f) => !f.path.startsWith(`${CLIENT_DIR}/`))
+  const extra = mods.filter((f) => !present.has(f.sha1))
+  const known = new Map<string, IdentifiedFile>()
+  for (const p of configured(server)) for (const [hash, info] of await p.source.identify(extra.map((f) => f.sha1)).catch(() => new Map<string, IdentifiedFile>())) if (!known.has(hash)) known.set(hash, info)
+  return extra.map((f) => {
+    const info = known.get(f.sha1)
+    const fileName = f.path.slice(f.path.lastIndexOf('/') + 1)
+    return { path: f.path, fileName, size: f.size ?? 0, enabled: true, source: null, projectId: info?.projectId ?? null, versionId: info?.versionId ?? null, name: info?.name ?? fileName.replace(/\.jar$/i, ''), version: info?.version ?? null, icon: info?.icon ?? null, url: info?.url ?? null, side: f.client === false ? 'server' : f.server === false || installed ? 'client' : 'both' }
+  })
 }
 
 export async function addonSource(server: ServerRow, id: string): Promise<{ source: Pick<ManagedSource, 'search' | 'versions'>; ctx: AddonContext }> {
@@ -265,6 +330,10 @@ async function readEnv(server: ServerRow, file: string): Promise<Record<string, 
 
 export async function modpackStatus(server: ServerRow): Promise<ModpackStatus | null> {
   if (!linked(server)) return null
+  if (uploadedMrpack(server)) {
+    const pack = await modpackClient(server)
+    return { name: pack?.name || server.name, icon: server.icon, url: null, current: pack?.version || null, latest: null, pinned: false, local: true }
+  }
   const installed = { ...(await readEnv(server, '.install-curseforge.env')), ...(await readEnv(server, '.install-modrinth.env')) }
   const base: ModpackStatus = { name: installed.MODPACK_NAME ?? null, icon: null, url: null, current: installed.MODPACK_VERSION ?? null, latest: null, pinned: Boolean(server.variables.MODRINTH_VERSION || server.variables.CF_FILE_ID) }
   const slug = server.variables.MODRINTH_MODPACK
@@ -279,9 +348,35 @@ export async function modpackStatus(server: ServerRow): Promise<ModpackStatus | 
   }
 }
 
-export async function modpackBase(server: ServerRow): Promise<Record<string, string>> {
+async function keepClientSide(server: ServerRow, pack: ModpackClient) {
+  for (const f of pack.files) {
+    if (f.server !== false || f.client === false || !f.url) continue
+    const target = await resolveInside(server.id, `${CLIENT_DIR}/${f.path}`, false)
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    await fs.writeFile(target, await download(f.url, f.sha1))
+  }
+  const root = await resolveInside(server.id, CLIENT_DIR, false)
+  for (const dir of pack.dirs) {
+    await fs.cp(dir, root, {
+      recursive: true,
+      force: true,
+      filter: async (src) => {
+        const rel = path.relative(dir, src).split(path.sep).join('/')
+        if (!rel.startsWith('mods/')) return true
+        return !(await fs.stat(await resolveInside(server.id, rel, false)).catch(() => null))
+      },
+    })
+  }
+}
+
+export async function unlinkModpack(server: ServerRow): Promise<Record<string, string>> {
   if (!linked(server)) badRequest('MODPACK_NOT_LINKED')
-  const params = (await load(server)).prepared[0]?.ctx.params
-  if (!params?.loader || !params.gameVersion || !UNLINKABLE.includes(params.loader)) badRequest('MODPACK_UNKNOWN')
-  return { KIND: 'core', TYPE: params.loader.toUpperCase(), VERSION: params.gameVersion }
+  const { prepared, files } = await load(server)
+  if (!files.some((f) => !f.path.startsWith(`${CLIENT_DIR}/`))) badRequest('MODPACK_NOT_INSTALLED')
+  const pack = await modpackClient(server)
+  const loader = pack?.loader ?? prepared[0]?.ctx.params.loader
+  const version = pack?.minecraft ?? prepared[0]?.ctx.params.gameVersion
+  if (!loader || !version || !UNLINKABLE.includes(loader)) badRequest('MODPACK_UNKNOWN')
+  if (pack) await keepClientSide(server, pack)
+  return { KIND: 'core', TYPE: loader.toUpperCase(), VERSION: version }
 }

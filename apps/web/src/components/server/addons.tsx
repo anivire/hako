@@ -1,7 +1,7 @@
-import { RiCheckFill, RiCheckboxCircleFill, RiCloseFill, RiErrorWarningFill, RiArrowUpCircleFill, RiExternalLinkLine, RiSortDesc, RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightSLine, RiDeleteBinFill, RiLinkUnlinkM, RiDownloadFill, RiExternalLinkFill, RiPuzzle2Fill, RiRefreshFill, RiSearchFill, RiUploadCloud2Fill } from '@remixicon/react'
+import { RiCheckFill, RiCheckboxCircleFill, RiCloseFill, RiErrorWarningFill, RiArrowUpCircleFill, RiExternalLinkLine, RiSortDesc, RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightSLine, RiDeleteBinFill, RiLinkUnlinkM, RiDownloadFill, RiExternalLinkFill, RiFileCopyFill, RiPuzzle2Fill, RiRefreshLine, RiRefreshFill, RiSearchFill, RiUploadCloud2Fill } from '@remixicon/react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AddonEntry, AddonProject, AddonSourceInfo, AddonUpdate, AddonsOverview, GameTemplate, Server } from '@hako/shared'
-import { Badge, Button, Card, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Input, Progress, Segmented, Select, Skeleton, Spinner, Switch, Tooltip, cn, toast } from '@hako/ui'
+import { Alert, Badge, Button, Card, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Input, Progress, Segmented, Select, Skeleton, Spinner, Switch, Tooltip, cn, toast } from '@hako/ui'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ask } from '../../lib/confirm'
@@ -26,7 +26,7 @@ function AddonIcon({ server, src, className }: { server: Server; src: string | n
   )
 }
 
-function InstalledRow({ server, entry, update, onChanged, locked, sourceName }: { server: Server; entry: AddonEntry; update?: AddonUpdate; onChanged: () => void; locked: boolean; sourceName?: string }) {
+function InstalledRow({ server, entry, update, onChanged, locked }: { server: Server; entry: AddonEntry; update?: AddonUpdate; onChanged: () => void; locked: boolean }) {
   const { t } = useTranslation()
   const toggle = useMutation({
     mutationFn: (enabled: boolean) => api.toggleAddon(server.id, entry.path, enabled),
@@ -51,7 +51,13 @@ function InstalledRow({ server, entry, update, onChanged, locked, sourceName }: 
       <AddonIcon server={server} src={entry.icon} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="break-words text-sm font-medium">{entry.name}</span>
+          {entry.url ? (
+            <a href={entry.url} target="_blank" rel="noreferrer" className="break-words text-sm font-medium transition-colors hover:text-accent hover:underline">
+              {entry.name}
+            </a>
+          ) : (
+            <span className="break-words text-sm font-medium">{entry.name}</span>
+          )}
           {entry.version ? <span className="font-mono text-xs text-muted-foreground">{entry.version}</span> : null}
           {update ? (
             <Badge variant="accent" size="sm">
@@ -64,12 +70,12 @@ function InstalledRow({ server, entry, update, onChanged, locked, sourceName }: 
           <Badge variant="neutral" size="sm" className="font-mono">
             {formatBytes(entry.size)}
           </Badge>
-          {entry.url ? (
-            <a href={entry.url} target="_blank" rel="noreferrer" className="inline-flex h-5 items-center gap-1 rounded-md bg-muted px-1.5 text-[0.6875rem] font-medium text-muted-foreground transition-colors hover:bg-accent-soft hover:text-accent [&_svg]:size-3">
-              {sourceName ?? entry.source}
-              <RiExternalLinkLine />
-            </a>
-          ) : !entry.source ? (
+          {entry.side ? (
+            <Badge variant={entry.side === 'both' ? 'neutral' : entry.side === 'client' ? 'accent' : 'info'} size="sm">
+              {t(`addons.side.${entry.side}`)}
+            </Badge>
+          ) : null}
+          {!entry.url && !entry.source ? (
             <Badge variant="neutral" size="sm">
               {t('addons.manual')}
             </Badge>
@@ -158,7 +164,6 @@ function Installed({ server, overview }: { server: Server; overview: AddonsOverv
     updates: (a, b) => Number(byPath.has(b.path)) - Number(byPath.has(a.path)) || a.name.localeCompare(b.name),
   }
   const shown = overview.entries.filter((e) => !needle || `${e.name} ${e.fileName}`.toLowerCase().includes(needle)).sort(order[sort])
-  const sourceName = overview.sources[0]?.name
   const enabled = overview.entries.filter((e) => e.enabled).length
   return (
     <div className="flex flex-col gap-3">
@@ -218,7 +223,7 @@ function Installed({ server, overview }: { server: Server; overview: AddonsOverv
       ) : (
         <Card className="flex flex-col p-1.5">
           {shown.map((entry) => (
-            <InstalledRow key={entry.path} server={server} entry={entry} update={byPath.get(entry.path)} onChanged={refresh} locked={overview.modpack} sourceName={sourceName} />
+            <InstalledRow key={entry.path} server={server} entry={entry} update={byPath.get(entry.path)} onChanged={refresh} locked={overview.modpack} />
           ))}
         </Card>
       )}
@@ -492,6 +497,11 @@ function ModpackLock({ server }: { server: Server }) {
                   {pack.current}
                 </Badge>
               ) : null}
+              {pack.local ? (
+                <Badge variant="info" size="sm">
+                  {t('addons.packLocalBadge')}
+                </Badge>
+              ) : null}
               {status.isFetching ? <Spinner className="size-3.5" /> : outdated ? (
                 <Badge variant="accent" size="sm">
                   <RiArrowUpCircleFill />
@@ -504,27 +514,75 @@ function ModpackLock({ server }: { server: Server }) {
               ) : null}
             </div>
             <div className="text-[0.8125rem] text-muted-foreground">
-              {outdated ? (pack.pinned ? t('addons.packPinned') : t('addons.packOnRestart')) : t('addons.packHint')}
+              {pack.local ? t('addons.packLocalHint') : outdated ? (pack.pinned ? t('addons.packPinned') : t('addons.packOnRestart')) : t('addons.packHint')}
             </div>
           </div>
         </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg bg-warning-soft px-3 py-2.5">
-      <RiLinkUnlinkM className="size-5 shrink-0 text-warning" />
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">{t('addons.lockedTitle')}</div>
-        <div className="text-[0.8125rem] text-muted-foreground">{t('addons.lockedHint')}</div>
-      </div>
-      <Button
-        className="bg-warning text-[oklch(0.22_0.05_70)] hover:bg-warning/85"
-        loading={unlink.isPending}
-        onClick={() => {
-          void ask({ title: t('addons.unlinkTitle'), description: t('addons.unlinkConfirm'), confirm: t('addons.unlink') }).then((ok) => ok && unlink.mutate())
-        }}
+      <Alert
+        variant="warning"
+        title={t('addons.lockedTitle')}
+        icon={<RiLinkUnlinkM />}
+        action={
+          <Button
+            size="sm"
+            loading={unlink.isPending}
+            onClick={() => {
+              void ask({ title: t('addons.unlinkTitle'), description: t('addons.unlinkConfirm'), confirm: t('addons.unlink') }).then((ok) => ok && unlink.mutate())
+            }}
+          >
+            {t('addons.unlink')}
+          </Button>
+        }
       >
-        {t('addons.unlink')}
-      </Button>
+        {t('addons.lockedHint')}
+      </Alert>
+    </Card>
+  )
+}
+
+function PackSync({ server, modpack }: { server: Server; modpack: boolean }) {
+  const { t } = useTranslation()
+  const client = useQueryClient()
+  const token = server.variables.PACK_SHARE || ''
+  const link = `${window.location.origin}/api/share/pack/${token}/${encodeURIComponent(server.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'instance')}.zip`
+  const share = useMutation({
+    mutationFn: (on: boolean) => api.setPackShare(server.id, on),
+    onSuccess: (next) => client.setQueryData(keys.server(server.id), next),
+    onError: (e) => toast.error(errorMessage(e, t)),
+  })
+  return (
+    <Card className="flex flex-col gap-3 px-4 py-3">
+      <div className="flex items-center gap-3">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent [&_svg]:size-4">
+          <RiRefreshLine />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-medium">{t('addons.packSync')}</div>
+          <div className="text-[0.8125rem] text-muted-foreground">{t(modpack ? 'addons.packSyncModpack' : 'addons.packSyncHint')}</div>
+        </div>
+        <Switch checked={Boolean(token)} disabled={share.isPending} onCheckedChange={(on) => share.mutate(on)} aria-label={t('addons.packSync')} />
       </div>
+      {token ? (
+        <>
+          <ol className="flex flex-col gap-2">
+            {[t('addons.packStep1'), t('addons.packStep2'), t('addons.packStep3')].map((step, i) => (
+              <li key={i} className="flex items-start gap-2.5 text-[0.8125rem]">
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-muted font-mono text-[0.6875rem] font-medium text-muted-foreground">{i + 1}</span>
+                <span className="pt-px">{step}</span>
+              </li>
+            ))}
+          </ol>
+          <div className="flex items-center gap-1 rounded-lg bg-field py-1 pl-3 pr-1">
+            <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{link}</span>
+            <Button variant="ghost" size="sm" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success(t('addons.packCopied')))}>
+              <RiFileCopyFill />
+              {t('addons.packCopy')}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">{t(modpack ? 'addons.packModpackFiles' : 'addons.packClientMods')}</p>
+        </>
+      ) : null}
     </Card>
   )
 }
@@ -600,6 +658,7 @@ export function ServerAddons({ server, game }: { server: Server; game: GameTempl
         ) : null}
       </div>
       {data.modpack ? <ModpackLock server={server} /> : null}
+      {data.pack ? <PackSync server={server} modpack={data.modpack} /> : null}
       {view === 'installed' || !source || data.modpack ? (
         <Installed server={server} overview={data} />
       ) : (

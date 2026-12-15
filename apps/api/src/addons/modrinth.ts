@@ -83,14 +83,14 @@ export const modrinth: AddonSource = {
       const chunk = missing.slice(i, i + CHUNK)
       const versions = await postJson<Record<string, MrVersion>>(`${API}/version_files`, { hashes: chunk, algorithm: 'sha1' })
       const ids = [...new Set(Object.values(versions).map((v) => v.project_id))]
-      const projects = ids.length ? await fetchJson<{ id: string; slug: string; title: string; icon_url: string | null; project_type: string }[]>(`${API}/projects?${new URLSearchParams({ ids: JSON.stringify(ids) })}`) : []
+      const projects = ids.length ? await fetchJson<{ id: string; slug: string; title: string; icon_url: string | null; project_type: string; client_side: string }[]>(`${API}/projects?${new URLSearchParams({ ids: JSON.stringify(ids) })}`) : []
       const byId = new Map(projects.map((p) => [p.id, p]))
       for (const hash of chunk) {
         const v = versions[hash]
         const p = v ? byId.get(v.project_id) : undefined
         identified.set(
           hash,
-          v && p ? { projectId: p.id, versionId: v.id, version: v.version_number, name: p.title, icon: p.icon_url || null, url: `https://modrinth.com/${p.project_type}/${p.slug}`, loaders: v.loaders, gameVersions: v.game_versions } : null,
+          v && p ? { projectId: p.id, versionId: v.id, version: v.version_number, name: p.title, icon: p.icon_url || null, url: `https://modrinth.com/${p.project_type}/${p.slug}`, loaders: v.loaders, gameVersions: v.game_versions, serverOnly: p.client_side === 'unsupported' } : null,
         )
       }
     }
@@ -120,7 +120,7 @@ export const modrinth: AddonSource = {
   async search(ctx, query, offset) {
     const loader = loaderOf(ctx)
     if (!loader) badRequest('ADDONS_UNSUPPORTED')
-    const facets = [[`project_type:${loader.type}`], loader.loaders.map((l) => `categories:${l}`), [`versions:${await gameVersion(ctx)}`], ['server_side:required', 'server_side:optional']]
+    const facets = [[`project_type:${loader.type}`], loader.loaders.map((l) => `categories:${l}`), [`versions:${await gameVersion(ctx)}`], ['server_side:required', 'server_side:optional', ...(ctx.params.clientDir ? ['server_side:unsupported'] : [])]]
     const q = new URLSearchParams({ query, facets: JSON.stringify(facets), offset: String(offset), limit: '20', index: query ? 'relevance' : 'downloads' })
     const res = await fetchJson<{ hits: { project_id: string; slug: string; title: string; description: string; author: string; icon_url: string | null; downloads: number; project_type: string }[]; total_hits: number }>(`${API}/search?${q}`)
     return {
@@ -139,7 +139,7 @@ export const modrinth: AddonSource = {
     if (!version || version.project_id !== projectId) badRequest('ADDON_NO_VERSION')
     const file = version.files.find((f) => f.primary) ?? version.files[0]
     if (!file) badRequest('ADDON_NO_VERSION')
-    const project = await fetchJson<{ title: string }>(`${API}/project/${encodeURIComponent(projectId)}`)
+    const project = await fetchJson<{ title: string; server_side: string }>(`${API}/project/${encodeURIComponent(projectId)}`)
     return {
       projectId,
       versionId: version.id,
@@ -147,7 +147,7 @@ export const modrinth: AddonSource = {
       version: version.version_number,
       url: file.url,
       fileName: file.filename,
-      dir: loader.dir,
+      dir: project.server_side === 'unsupported' && ctx.params.clientDir ? ctx.params.clientDir : loader.dir,
       sha1: file.hashes.sha1,
       dependencies: version.dependencies.filter((d) => d.dependency_type === 'required' && d.project_id).map((d) => d.project_id!),
     }

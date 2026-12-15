@@ -26,6 +26,7 @@ export interface IdentifiedFile {
   url: string | null
   loaders: string[]
   gameVersions: string[]
+  serverOnly?: boolean
 }
 
 export interface AddonSource {

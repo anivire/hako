@@ -2,7 +2,7 @@ import { RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightSLine, RiCheckFill, RiC
 import { cpuSteps } from '../components/server/settings'
 import { MemoryPicker, sizeLabel } from '../components/memory-picker'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type GameTemplate, type GameVariable, type Server, resolveTemplate } from '@hako/shared'
+import { type GameTemplate, type GameVariable, type Server, MAX_UPLOAD_BYTES, resolveTemplate } from '@hako/shared'
 import { Button, Card, EmptyState, Field, Input, Skeleton, StepSlider, Tooltip, cn } from '@hako/ui'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +14,8 @@ import { GroupIcon } from '../lib/group-icons'
 import { ServerSummary } from './server'
 import { VariablesForm, focusVariable, groupOf, useVariableValue, variableErrors, visibleVariables, withDefaults } from '../components/variables-form'
 import { ApiError } from '../lib/api'
+import { resizeIcon } from '../lib/icon'
+import { mrpackInfo } from '../lib/mrpack'
 import { api } from '../lib/api'
 import { useText } from '../lib/i18n'
 import { errorMessage, keys, useGames } from '../lib/queries'
@@ -195,6 +197,14 @@ function Wizard({ games }: { games: GameTemplate[] }) {
   const [variables, setVariables] = useState<Record<string, string>>({})
   const [ports, setPorts] = useState<Record<string, string>>({})
   const [files, setFiles] = useState<Record<string, File>>({})
+  const takeFile = (key: string, file: File) => {
+    setFiles((current) => ({ ...current, [key]: file }))
+    if (!file.name.toLowerCase().endsWith('.mrpack')) return
+    void mrpackInfo(file).then(async ({ name, icon }) => {
+      const image = icon ? await resizeIcon(icon).catch(() => null) : null
+      if (name || image) setPick({ key, label: name ?? file.name.replace(/\.mrpack$/i, ''), icon: image })
+    })
+  }
   const [problem, setProblem] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
   const [rejected, setRejected] = useState<Record<string, string>>({})
@@ -214,6 +224,7 @@ function Wizard({ games }: { games: GameTemplate[] }) {
   const mem = memory ?? resolved.default
   const create = useMutation({
     mutationFn: async () => {
+      if (Object.values(files).some((f) => f && f.size > MAX_UPLOAD_BYTES)) throw new ApiError(413, 'FILE_TOO_LARGE')
       const server = await api.createServer({
         name: finalName,
         icon: suggestion?.icon ?? null,
@@ -310,7 +321,7 @@ function Wizard({ games }: { games: GameTemplate[] }) {
               setRejected({})
             }}
             onPick={(key, option) => setPick(option ? { key, label: text(option.label), icon: option.icon ?? null } : null)}
-            onFile={(key, file) => setFiles({ ...files, [key]: file })}
+            onFile={takeFile}
             step="setup"
             errors={fieldErrors}
           />
@@ -392,7 +403,7 @@ function Wizard({ games }: { games: GameTemplate[] }) {
                   setVariables(next)
                   setRejected({})
                 }}
-                onFile={(key, file) => setFiles({ ...files, [key]: file })}
+                onFile={takeFile}
                 step="settings"
                 group={g.id}
                 errors={fieldErrors}

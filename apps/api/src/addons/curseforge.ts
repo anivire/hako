@@ -40,6 +40,7 @@ interface CfFile {
   fileName: string
   fileDate: string
   downloadUrl: string | null
+  fileLength: number
   gameVersions: string[]
   hashes: { value: string; algo: number }[]
   dependencies: { modId: number; relationType: number }[]
@@ -64,10 +65,10 @@ function remember(sha1: string, info: IdentifiedFile) {
   fs.writeFileSync(CACHE_FILE, JSON.stringify(cache))
 }
 
-async function cf<T>(url: string): Promise<T> {
+async function cf<T>(url: string, body?: unknown): Promise<T> {
   const key = curseforgeKey()
   if (!key) badRequest('CURSEFORGE_KEY_MISSING')
-  const res = await fetch(`${API}${url}`, { headers: { 'x-api-key': key, Accept: 'application/json', 'User-Agent': env.userAgent }, signal: AbortSignal.timeout(20_000) }).catch(() => null)
+  const res = await fetch(`${API}${url}`, { method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined, headers: { 'x-api-key': key, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': env.userAgent }, signal: AbortSignal.timeout(20_000) }).catch(() => null)
   if (!res?.ok) throw new HTTPException(502, { message: 'UPSTREAM_FAILED' })
   return ((await res.json()) as { data: T }).data
 }
@@ -79,6 +80,25 @@ function loaderOf(ctx: AddonContext) {
 const sha1Of = (file: CfFile) => file.hashes.find((h) => h.algo === 1)?.value
 const versionOf = (file: CfFile) => file.displayName.replace(/\.jar$/i, '')
 const cdn = (file: CfFile) => file.downloadUrl ?? `https://edge.forgecdn.net/files/${Math.floor(file.id / 1000)}/${file.id % 1000}/${encodeURIComponent(file.fileName)}`
+
+const CLASS_DIRS: Record<number, string> = { 6: 'mods', 12: 'resourcepacks', 6552: 'shaderpacks' }
+
+export async function curseforgeFile(modId: number, fileId: number): Promise<{ url: string; sha1?: string }> {
+  const file = await cf<CfFile>(`/mods/${modId}/files/${fileId}`)
+  return { url: cdn(file), sha1: sha1Of(file) }
+}
+
+export async function curseforgePackFiles(fileIds: number[]): Promise<{ path: string; sha1: string; url: string; size: number }[]> {
+  if (!fileIds.length) return []
+  const files = await cf<CfFile[]>('/mods/files', { fileIds })
+  const mods = await cf<{ id: number; classId: number }[]>('/mods', { modIds: [...new Set(files.map((f) => f.modId))] })
+  const classes = new Map(mods.map((m) => [m.id, m.classId]))
+  return files.flatMap((f) => {
+    const dir = CLASS_DIRS[classes.get(f.modId) ?? 6]
+    const sha1 = sha1Of(f)
+    return dir && sha1 && /^[^/\\]+$/.test(f.fileName) ? [{ path: `${dir}/${f.fileName}`, sha1, url: cdn(f), size: f.fileLength }] : []
+  })
+}
 
 async function compatibleFiles(ctx: AddonContext, modId: string): Promise<CfFile[]> {
   const loader = loaderOf(ctx)

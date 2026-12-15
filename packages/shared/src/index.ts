@@ -3,6 +3,8 @@ import { parseCron } from './cron'
 
 export type Locale = 'ru' | 'en'
 
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024
+
 export const textSchema = z.union([z.string(), z.object({ ru: z.string().optional(), en: z.string().optional() })])
 export type Text = z.infer<typeof textSchema>
 
@@ -400,6 +402,7 @@ export interface AddonEntry {
   icon: string | null
   url: string | null
   addedAt?: string | null
+  side?: 'both' | 'client' | 'server'
 }
 
 export interface ModpackStatus {
@@ -409,12 +412,14 @@ export interface ModpackStatus {
   current: string | null
   latest: string | null
   pinned: boolean
+  local?: boolean
 }
 
 export interface AddonsOverview {
   sources: AddonSourceInfo[]
   entries: AddonEntry[]
   modpack: boolean
+  pack: boolean
   loader: string | null
   gameVersion: string | null
 }

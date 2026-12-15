@@ -15,7 +15,7 @@ import {
 } from '@remixicon/react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FileEntry, Server } from '@hako/shared'
-import { Badge, Button, Card, EmptyState, Input, Popover, PopoverContent, PopoverTrigger, Progress, Skeleton, Tooltip, cn, toast } from '@hako/ui'
+import { Badge, Button, Card, Dialog, DialogContent, EmptyState, Field, Input, Popover, PopoverContent, PopoverTrigger, Progress, Skeleton, Tooltip, cn, toast } from '@hako/ui'
 import { type DragEvent, type FormEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
@@ -293,17 +293,23 @@ export function ServerFiles({ server }: { server: Server }) {
           }}
         />
       </div>
-      {folder !== null ? (
-        <form onSubmit={submitFolder} className="flex gap-2">
-          <Input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={t('files.folderName')} autoFocus />
-          <Button type="submit" variant="accent" loading={makeDir.isPending}>
-            {t('common.create')}
-          </Button>
-          <Button variant="ghost" onClick={() => setFolder(null)}>
-            {t('common.cancel')}
-          </Button>
-        </form>
-      ) : null}
+      <Dialog open={folder !== null} onOpenChange={(open) => !open && setFolder(null)}>
+        <DialogContent title={t('files.createFolder')} className="w-[min(92vw,26rem)]">
+          <form onSubmit={submitFolder} className="flex flex-col gap-4 px-6 pb-5 pt-3">
+            <Field label={t('files.folderName')}>
+              <Input value={folder ?? ''} onChange={(e) => setFolder(e.target.value)} autoFocus />
+            </Field>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="ghost" onClick={() => setFolder(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" variant="accent" disabled={!folder?.trim()} loading={makeDir.isPending}>
+                {t('common.create')}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
       <div className="relative">
         {files.isPending ? (
           <Card className="flex flex-col gap-1 p-1.5">
