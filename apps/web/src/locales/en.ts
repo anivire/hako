@@ -460,7 +460,7 @@ export const en: Messages = {
     sftpHost: 'Host',
     sftpPort: 'Port',
     sftpUser: 'Username',
-    sftpHint: 'The password is your panel password. FileZilla, WinSCP or any SFTP client works',
+    sftpHint: 'Protocol is SFTP, not FTP: paste the host with sftp:// or pick SFTP in the client. The password is your panel password. FileZilla, WinSCP or any SFTP client works',
     sftpCopied: 'Copied',
     discard: 'Discard unsaved changes?',
     back: 'Back to files',

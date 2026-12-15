@@ -399,7 +399,7 @@ function SftpInfo({ server }: { server: Server }) {
   const port = system.data?.sftpPort
   if (!port) return null
   const rows: [string, string][] = [
-    [t('files.sftpHost'), location.hostname],
+    [t('files.sftpHost'), `sftp://${location.hostname}`],
     [t('files.sftpPort'), String(port)],
     [t('files.sftpUser'), `${user.username}.${server.id}`],
   ]

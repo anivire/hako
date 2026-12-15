@@ -458,7 +458,7 @@ export const ru = {
     sftpHost: 'Сервер',
     sftpPort: 'Порт',
     sftpUser: 'Логин',
-    sftpHint: 'Пароль — ваш пароль от панели. Подходит FileZilla, WinSCP и любой SFTP-клиент',
+    sftpHint: 'Протокол SFTP, не FTP: вставьте хост вместе с sftp:// или выберите SFTP в клиенте. Пароль тот же, что от панели. Подойдёт FileZilla, WinSCP или любой SFTP-клиент',
     sftpCopied: 'Скопировано',
     discard: 'Отменить несохранённые изменения?',
     back: 'К файлам',
