@@ -66,3 +66,33 @@ export function parseMotd(source: string): MotdSegment[][] {
 export function visibleLength(line: string): number {
   return line.replace(/§./g, '').length
 }
+
+export const MOTD_SYMBOLS = [...'❤♥★☆✦✧✪✯❖✿❀❄☀☁☂☃☄⚡☠☢☣☮☯☺☻♠♣♦♪♫⚔⛏⚒⚓⚑⚐⚠⚙✔✘✖✚✉✎✂⌚⌛➤➜►◄▲▼«»←→↑↓●○◆◇■□▌▐█░▒▓┃━│─∞♔♕♚♛♀♂✝☕']
+
+const MOTD_WIDTH = 271
+const NARROW: Record<string, number> = {}
+for (const [width, chars] of [[2, "!',.:;i|"], [3, '`l'], [4, ' "I[]t'], [5, '()*<>fk{}'], [7, '@~']] as const) for (const ch of chars) NARROW[ch] = width
+
+function charWidth(ch: string): number {
+  // shortcut: symbols come from unifont with per-glyph widths, 8 px is an average, measure glyphs if alignment drifts
+  return NARROW[ch] ?? (ch.charCodeAt(0) >= 0x2000 ? 8 : 6)
+}
+
+function lineWidth(line: string): number {
+  return (parseMotd(line)[0] ?? []).reduce((sum, s) => sum + [...s.text].reduce((w, ch) => w + charWidth(ch) + (s.bold ? 1 : 0), 0), 0)
+}
+
+export type MotdAlign = 'left' | 'center' | 'right'
+
+export function alignMotd(source: string, align: MotdAlign): string {
+  return source
+    .split('\n')
+    .map((line) => {
+      const head = line.match(/^(?:§.| )*/)![0]
+      const content = head.replace(/ /g, '') + line.slice(head.length).trimEnd()
+      if (!visibleLength(content) || align === 'left') return content
+      const free = Math.max(0, MOTD_WIDTH - lineWidth(content))
+      return ' '.repeat(align === 'center' ? Math.round(free / 8) : Math.floor(free / 4)) + content
+    })
+    .join('\n')
+}

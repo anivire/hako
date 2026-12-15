@@ -48,6 +48,8 @@ export const en: Messages = {
     strike: 'Strikethrough',
     obfuscated: 'Obfuscated',
     reset: 'Reset style',
+    align: { left: 'Align left', center: 'Center', right: 'Align right' },
+    symbols: 'Symbols',
     hint: 'Select text and pick a colour or style, Enter starts the second line',
   },
   startup: {

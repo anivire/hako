@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseMotd, visibleLength } from './motd'
+import { alignMotd, parseMotd, visibleLength } from './motd'
 
 test('parses colours, styles, resets and two lines', () => {
   const [first, second] = parseMotd('§6§lGold §rplain\n§bnext §kxx')
@@ -20,4 +20,13 @@ test('colour codes reset styles and extra lines are dropped', () => {
   assert.equal(line![1]!.bold, false)
   assert.equal(parseMotd('a\nb\nc').length, 2)
   assert.equal(visibleLength('§6§lHi§r!'), 3)
+})
+
+test('aligns each line with spaces by Minecraft glyph widths', () => {
+  const centered = alignMotd('§f  §lHello§r   \nWorld', 'center')
+  assert.deepEqual(centered.split('\n'), [' '.repeat(30) + '§f§lHello§r', ' '.repeat(31) + 'World'])
+  assert.equal(alignMotd(centered, 'center'), centered)
+  assert.equal(alignMotd(centered, 'left'), '§f§lHello§r\nWorld')
+  assert.equal(alignMotd('World', 'right'), ' '.repeat(61) + 'World')
+  assert.equal(alignMotd('§a  ', 'center'), '§a')
 })

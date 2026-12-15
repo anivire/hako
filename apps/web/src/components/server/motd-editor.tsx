@@ -1,8 +1,8 @@
-import { RiBold, RiEraserFill, RiItalic, RiQuestionMark, RiStrikethrough, RiUnderline } from '@remixicon/react'
-import { Textarea, Tooltip, cn } from '@hako/ui'
+import { RiAlignCenter, RiAlignLeft, RiAlignRight, RiBold, RiEmotionLine, RiEraserFill, RiItalic, RiQuestionMark, RiStrikethrough, RiUnderline } from '@remixicon/react'
+import { Popover, PopoverContent, PopoverTrigger, Textarea, Tooltip, cn } from '@hako/ui'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MOTD_COLORS, type MotdSegment, parseMotd, visibleLength } from '../../lib/motd'
+import { MOTD_COLORS, MOTD_SYMBOLS, type MotdAlign, type MotdSegment, alignMotd, parseMotd, visibleLength } from '../../lib/motd'
 
 const LINE_LIMIT = 59
 const STYLES: { code: string; key: string; icon: ReactNode }[] = [
@@ -12,6 +12,12 @@ const STYLES: { code: string; key: string; icon: ReactNode }[] = [
   { code: 'm', key: 'strike', icon: <RiStrikethrough /> },
   { code: 'k', key: 'obfuscated', icon: <RiQuestionMark /> },
 ]
+const ALIGNS: { align: MotdAlign; icon: ReactNode }[] = [
+  { align: 'left', icon: <RiAlignLeft /> },
+  { align: 'center', icon: <RiAlignCenter /> },
+  { align: 'right', icon: <RiAlignRight /> },
+]
+const TOOL = 'grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-4'
 
 function scramble(text: string) {
   const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
@@ -53,7 +59,7 @@ function Preview({ value, name, players, icon }: { value: string; name: string; 
           <span className="shrink-0 text-[#AAAAAA]">{players}</span>
         </div>
         {[0, 1].map((i) => (
-          <div key={i} className="min-h-[1.3em] whitespace-pre">
+          <div key={i} className="min-h-[1.3em] w-[33.875em] max-w-full whitespace-pre [word-spacing:0.25em]">
             {(lines[i] ?? []).map((segment, j) => (
               <Segment key={j} segment={segment} tick={tick} />
             ))}
@@ -81,6 +87,17 @@ export function MotdEditor({ id, value, onChange, name, players, icon }: { id: s
       el.setSelectionRange(caret, caret)
     })
   }
+  const type = (text: string) => {
+    const el = area.current
+    const start = el?.selectionStart ?? value.length
+    const end = el?.selectionEnd ?? value.length
+    onChange(value.slice(0, start) + text + value.slice(end))
+    requestAnimationFrame(() => {
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(start + text.length, start + text.length)
+    })
+  }
   const lines = value.split('\n')
   return (
     <div className="flex w-full flex-col gap-2">
@@ -95,16 +112,40 @@ export function MotdEditor({ id, value, onChange, name, players, icon }: { id: s
         <span className="mx-1 h-5 w-px bg-border" aria-hidden />
         {STYLES.map((s) => (
           <Tooltip key={s.code} content={`${t(`motd.${s.key}`)} §${s.code}`}>
-            <button type="button" aria-label={t(`motd.${s.key}`)} onClick={() => insert(s.code)} className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-4">
+            <button type="button" aria-label={t(`motd.${s.key}`)} onClick={() => insert(s.code)} className={TOOL}>
               {s.icon}
             </button>
           </Tooltip>
         ))}
         <Tooltip content={`${t('motd.reset')} §r`}>
-          <button type="button" aria-label={t('motd.reset')} onClick={() => insert('r')} className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-4">
+          <button type="button" aria-label={t('motd.reset')} onClick={() => insert('r')} className={TOOL}>
             <RiEraserFill />
           </button>
         </Tooltip>
+        <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+        {ALIGNS.map((a) => (
+          <Tooltip key={a.align} content={t(`motd.align.${a.align}`)}>
+            <button type="button" aria-label={t(`motd.align.${a.align}`)} onClick={() => onChange(alignMotd(value, a.align))} className={TOOL}>
+              {a.icon}
+            </button>
+          </Tooltip>
+        ))}
+        <Popover>
+          <Tooltip content={t('motd.symbols')}>
+            <PopoverTrigger asChild>
+              <button type="button" aria-label={t('motd.symbols')} className={TOOL}>
+                <RiEmotionLine />
+              </button>
+            </PopoverTrigger>
+          </Tooltip>
+          <PopoverContent align="start" collisionPadding={12} className="grid w-[min(92vw,20rem)] grid-cols-10 gap-0.5 p-2">
+            {MOTD_SYMBOLS.map((symbol) => (
+              <button key={symbol} type="button" onClick={() => type(symbol)} className="grid size-7 cursor-pointer place-items-center rounded-md text-base hover:bg-muted">
+                {symbol}
+              </button>
+            ))}
+          </PopoverContent>
+        </Popover>
       </div>
       <Textarea
         id={id}
