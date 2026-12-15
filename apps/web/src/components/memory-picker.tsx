@@ -1,4 +1,5 @@
 import { RiErrorWarningFill } from '@remixicon/react'
+import { StepSlider } from '@hako/ui'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -16,7 +17,10 @@ export function MemoryPicker({ value, min, max, recommended, note, onChange, id 
   const steps = [min]
   for (let mb = (Math.floor(min / GB) + 1) * GB; mb < sliderMax; mb += GB) steps.push(mb)
   if (sliderMax > min) steps.push(sliderMax)
-  const position = steps.reduce((best, mb, i) => Math.abs(mb - value) < Math.abs(steps[best]! - value) ? i : best, 0)
+  const nearest = steps.reduce((best, mb) => (Math.abs(mb - value) < Math.abs(best - value) ? mb : best), steps[0]!)
+  let every = GB
+  while (sliderMax / every > 8) every *= 2
+  const labelled = (mb: number) => mb === min || mb === sliderMax || (mb % every === 0 && mb - min >= every / 2 && sliderMax - mb >= every / 2)
   const commit = (raw: string) => {
     const mb = Math.round(Number(raw))
     setDraft(null)
@@ -26,24 +30,7 @@ export function MemoryPicker({ value, min, max, recommended, note, onChange, id 
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         {sliderMax > min ? (
-          <div className="flex min-w-48 flex-1 flex-col gap-1">
-            <input
-              type="range"
-              min={0}
-              max={steps.length - 1}
-              step={1}
-              value={position}
-              onChange={(e) => onChange(steps[e.target.valueAsNumber]!)}
-              aria-label={t('servers.memoryPick')}
-              aria-valuetext={sizeLabel(value)}
-              className="h-6 w-full cursor-pointer accent-accent"
-            />
-            <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
-              <span>{sizeLabel(min)}</span>
-              <span className="font-medium text-foreground">{sizeLabel(value)}</span>
-              <span>{sizeLabel(sliderMax)}</span>
-            </div>
-          </div>
+          <StepSlider value={String(nearest)} onChange={(next) => onChange(Number(next))} label={t('servers.memoryPick')} options={steps.map((mb) => ({ value: String(mb), label: labelled(mb) ? sizeLabel(mb) : null }))} className="min-w-64 flex-1" />
         ) : null}
         <label className="flex h-9 w-36 shrink-0 items-center gap-2 rounded-lg bg-field px-3 focus-within:bg-field-hover">
           <input
