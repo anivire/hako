@@ -16,6 +16,7 @@ import { VariablesForm, focusVariable, groupOf, useVariableValue, variableErrors
 import { ApiError } from '../lib/api'
 import { resizeIcon } from '../lib/icon'
 import { mrpackInfo } from '../lib/mrpack'
+import { uploads } from '../lib/uploads'
 import { api } from '../lib/api'
 import { useText } from '../lib/i18n'
 import { errorMessage, keys, useGames } from '../lib/queries'
@@ -238,10 +239,12 @@ function Wizard({ games }: { games: GameTemplate[] }) {
             .map(([k, v]) => [k, Number(v)]),
         ),
       })
-      for (const v of visibleVariables(game, variables)) {
-        const file = files[v.key]
-        if (v.file && file) await api.upload(server.id, v.file.path, file)
-      }
+      const queued = visibleVariables(game, variables).flatMap((v) => (v.file && files[v.key] ? [{ file: files[v.key]!, path: v.file.path }] : []))
+      uploads.add(server.id, queued, () => {
+        client.invalidateQueries({ queryKey: ['files', server.id] })
+        client.invalidateQueries({ queryKey: ['modpack-status', server.id] })
+        client.invalidateQueries({ queryKey: keys.addons(server.id) })
+      })
       return server
     },
     onSuccess: (server) => {

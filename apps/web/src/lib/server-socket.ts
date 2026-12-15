@@ -59,6 +59,7 @@ export function useServerSocket(id: string): ServerSocket {
             client.invalidateQueries({ queryKey: ['files', id] })
             client.invalidateQueries({ queryKey: ['file', id] })
             client.invalidateQueries({ queryKey: keys.addons(id) })
+            client.invalidateQueries({ queryKey: ['modpack-status', id] })
           }
         }
       }

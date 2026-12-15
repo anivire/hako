@@ -413,6 +413,7 @@ export interface ModpackStatus {
   latest: string | null
   pinned: boolean
   local?: boolean
+  installed: boolean
 }
 
 export interface AddonsOverview {

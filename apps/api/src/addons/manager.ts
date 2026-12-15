@@ -330,12 +330,13 @@ async function readEnv(server: ServerRow, file: string): Promise<Record<string, 
 
 export async function modpackStatus(server: ServerRow): Promise<ModpackStatus | null> {
   if (!linked(server)) return null
+  const onServer = (await scan(server, [...SCAN_DIRS, ...configured(server).flatMap((p) => p.source.dir(p.ctx) ?? [])])).some((f) => !f.path.startsWith(`${CLIENT_DIR}/`))
   if (uploadedMrpack(server)) {
     const pack = await modpackClient(server)
-    return { name: pack?.name || server.name, icon: server.icon, url: null, current: pack?.version || null, latest: null, pinned: false, local: true }
+    return { name: pack?.name || server.name, icon: server.icon, url: null, current: pack?.version || null, latest: null, pinned: false, local: true, installed: onServer }
   }
   const installed = { ...(await readEnv(server, '.install-curseforge.env')), ...(await readEnv(server, '.install-modrinth.env')) }
-  const base: ModpackStatus = { name: installed.MODPACK_NAME ?? null, icon: null, url: null, current: installed.MODPACK_VERSION ?? null, latest: null, pinned: Boolean(server.variables.MODRINTH_VERSION || server.variables.CF_FILE_ID) }
+  const base: ModpackStatus = { name: installed.MODPACK_NAME ?? null, icon: null, url: null, current: installed.MODPACK_VERSION ?? null, latest: null, pinned: Boolean(server.variables.MODRINTH_VERSION || server.variables.CF_FILE_ID), installed: onServer }
   const slug = server.variables.MODRINTH_MODPACK
   if (!slug || server.variables.PLATFORM !== 'MODRINTH') return base
   try {

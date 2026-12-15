@@ -1,7 +1,7 @@
 import { RiArchiveStackFill, RiArrowRightSLine, RiArrowUpLine, RiCalendarScheduleFill, RiDownloadCloud2Fill, RiEarthFill, RiMap2Fill, RiCheckFill, RiContractUpDownFill, RiExpandUpDownFill, RiTeamFill, RiDashboard3Fill, RiFileSettingsFill, RiFolder3Fill, RiLinkM, RiPlayFill, RiPriceTag3Fill, RiPuzzle2Fill, RiRestartFill, RiSettings3Fill, RiSkullFill, RiStopFill, RiTimerFill } from '@remixicon/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type GameTemplate, type GameVariable, type PowerAction, resolveTemplate, variableVisible } from '@hako/shared'
-import { Badge, Button, EmptyState, Popover, PopoverContent, PopoverTrigger, Segmented, Skeleton, Tooltip, cn, toast } from '@hako/ui'
+import { type GameTemplate, type Server, type GameVariable, type PowerAction, resolveTemplate, variableVisible } from '@hako/shared'
+import { Alert, Badge, Button, EmptyState, Popover, PopoverContent, PopoverTrigger, Segmented, Skeleton, Tooltip, cn, toast } from '@hako/ui'
 import { type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
@@ -28,6 +28,7 @@ import { can } from '../lib/access'
 import { ServerAccess } from '../components/server/access'
 import { PlayerHead } from '../components/server/players'
 import { readStorage, writeStorage } from '../lib/storage'
+import { useUploads } from '../lib/uploads'
 import { ask } from '../lib/confirm'
 
 const COMPACT_KEY = 'hako:compact-metrics'
@@ -182,6 +183,7 @@ function ServerView({ id }: { id: string }) {
   return (
     <Page>
       <DockerWarning />
+      {s.addons && offline ? <ModpackPending server={s} /> : null}
       <header className={cn('flex flex-wrap items-center gap-y-4', compact ? 'mb-3 gap-x-3' : 'mb-6 gap-x-4')}>
         <ServerAvatar game={game} values={s.variables} icon={s.icon} size={compact ? 44 : 72} ring="var(--color-background)" />
         <div className={cn('flex min-w-0 flex-1 flex-col justify-between self-stretch', !compact && 'gap-1')}>
@@ -312,6 +314,18 @@ function ServerView({ id }: { id: string }) {
       {tab === 'access' ? <ServerAccess server={s} /> : null}
       <UploadManager server={s} />
     </Page>
+  )
+}
+
+function ModpackPending({ server }: { server: Server }) {
+  const { t } = useTranslation()
+  const status = useQuery({ queryKey: ['modpack-status', server.id], queryFn: () => api.modpackStatus(server.id), staleTime: 10 * 60_000 })
+  const uploading = useUploads(server.id).some((u) => u.status === 'queued' || u.status === 'uploading')
+  if (!status.data || status.data.installed) return null
+  return (
+    <Alert variant="warning" title={t(uploading ? 'modpackPending.uploadingTitle' : 'modpackPending.title')} className="mb-6">
+      {t(status.data.local ? 'modpackPending.local' : 'modpackPending.remote')}
+    </Alert>
   )
 }
 

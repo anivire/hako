@@ -588,6 +588,12 @@ export const en: Messages = {
     reset: 'Revert',
     unsaved: 'Unsaved changes: {{count}}',
   },
+  modpackPending: {
+    title: 'The modpack is not installed yet',
+    uploadingTitle: 'Uploading the modpack file',
+    local: 'This server is built from your .mrpack. Wait for the upload to finish, then start the server once: the container downloads the mods and the loader listed in the file. The first start can take a few minutes.',
+    remote: 'Start the server once: the container downloads the modpack, its mods and the loader. The first start can take a few minutes.',
+  },
   system: {
     dockerTitle: 'Docker is unavailable',
     dockerHint: 'Servers cannot start until the panel connects to Docker. Make sure Docker is running on this machine.',
