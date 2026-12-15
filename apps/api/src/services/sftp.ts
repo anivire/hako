@@ -13,7 +13,11 @@ import { resolveInside } from './files'
 
 const { STATUS_CODE } = ssh2.utils.sftp
 
-type Handle = { kind: 'file'; fd: number } | { kind: 'dir'; dir: string; done: boolean }
+type Entry = { filename: string; longname: string; attrs: Attributes }
+type Handle = { kind: 'file'; fd: number } | { kind: 'dir'; dir: string; entries: Promise<Entry[]> | null; queue: Promise<void> }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const DIR_CHUNK = 64
 
 function hostKey(): Buffer {
   const file = path.join(env.dataDir, 'sftp_host_key')
@@ -53,8 +57,10 @@ function attrs(stat: fs.Stats): Attributes {
 function longname(name: string, stat: fs.Stats) {
   const type = stat.isDirectory() ? 'd' : '-'
   const perms = [6, 3, 0].map((shift) => ['r', 'w', 'x'].map((c, i) => (stat.mode & (1 << (shift + 2 - i)) ? c : '-')).join('')).join('')
-  const date = stat.mtime.toISOString().slice(0, 16).replace('T', ' ')
-  return `${type}${perms} 1 hako hako ${stat.size} ${date} ${name}`
+  const m = stat.mtime
+  const recent = Math.abs(Date.now() - m.getTime()) < 180 * 24 * 3600 * 1000
+  const when = recent ? `${String(m.getUTCHours()).padStart(2, '0')}:${String(m.getUTCMinutes()).padStart(2, '0')}` : String(m.getUTCFullYear())
+  return `${type}${perms} 1 hako hako ${stat.size} ${MONTHS[m.getUTCMonth()]} ${String(m.getUTCDate()).padStart(2)} ${when.padStart(5)} ${name}`
 }
 
 function code(e: unknown) {
@@ -125,23 +131,25 @@ function serve(sftp: SFTPWrapper, serverId: string) {
     run(reqId, async () => {
       const dir = await inside(p)
       if (!(await fsp.stat(dir)).isDirectory()) return void sftp.status(reqId, STATUS_CODE.FAILURE)
-      sftp.handle(reqId, open({ kind: 'dir', dir, done: false }))
+      sftp.handle(reqId, open({ kind: 'dir', dir, entries: null, queue: Promise.resolve() }))
     }),
   )
   sftp.on('READDIR', (reqId, handle) => {
     const h = get(handle)
     if (h?.kind !== 'dir') return sftp.status(reqId, STATUS_CODE.FAILURE)
-    if (h.done) return sftp.status(reqId, STATUS_CODE.EOF)
-    h.done = true
-    run(reqId, async () => {
-      const names = await fsp.readdir(h.dir)
-      const entries = (await Promise.all(names.map(async (name) => {
-        const stat = await fsp.stat(path.join(h.dir, name)).catch(() => null)
-        return stat ? { filename: name, longname: longname(name, stat), attrs: attrs(stat) } : null
-      }))).filter((e) => e !== null)
-      if (!entries.length) return void sftp.status(reqId, STATUS_CODE.EOF)
-      sftp.name(reqId, entries)
-    })
+    h.queue = h.queue.then(() =>
+      run(reqId, async () => {
+        h.entries ??= fsp.readdir(h.dir).then(async (names) =>
+          (await Promise.all(names.map(async (name) => {
+            const stat = await fsp.stat(path.join(h.dir, name)).catch(() => null)
+            return stat ? { filename: name, longname: longname(name, stat), attrs: attrs(stat) } : null
+          }))).filter((e) => e !== null),
+        )
+        const entries = await h.entries
+        if (!entries.length) return void sftp.status(reqId, STATUS_CODE.EOF)
+        sftp.name(reqId, entries.splice(0, DIR_CHUNK))
+      }),
+    )
   })
   sftp.on('REMOVE', (reqId, p) => run(reqId, async () => {
     await fsp.unlink(await inside(p, false))
