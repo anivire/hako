@@ -349,7 +349,7 @@ export function ServerConsole({ server, socket, compact, chat }: { server: Serve
             </div>
           </div>
         </div>
-        <div ref={logBox} className={cn('relative min-h-32 overflow-hidden', height && !fullscreen ? 'shrink-0' : 'flex-1')} style={{ background: CONSOLE_BACKGROUND, height: height && !fullscreen ? height : undefined }} onClick={() => input.current?.focus({ preventScroll: true })}>
+        <div ref={logBox} className={cn('relative min-h-32 overflow-hidden', !fullscreen && 'mx-2 rounded-lg', height && !fullscreen ? 'shrink-0' : 'flex-1')} style={{ background: CONSOLE_BACKGROUND, height: height && !fullscreen ? height : undefined }} onClick={() => input.current?.focus({ preventScroll: true })}>
           <ConsoleTerminal ref={terminal} socket={socket} fontSize={fontSize} filter={filter} onScrolledUp={setScrolledUp} onEmptyChange={setFilteredEmpty} />
           {socket.loaded ? null : (
             <div role="status" className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
