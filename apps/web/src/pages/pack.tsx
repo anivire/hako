@@ -217,11 +217,33 @@ export function PackPage() {
   )
   if (pack.isPending)
     return (
-      <Page>
-        <Skeleton className="mb-6 h-20 w-full max-w-xl" />
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Skeleton className="h-96" />
-          <Skeleton className="h-96" />
+      <Page className="lg:pb-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <Skeleton className="size-9 rounded-lg" />
+            <Skeleton className="size-[72px] rounded-[22%]" />
+            <div className="flex flex-col gap-2">
+              <Skeleton className="h-7 w-48" />
+              <Skeleton className="h-5 w-64" />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-9 w-28" />
+            <Skeleton className="h-9 w-36" />
+            <Skeleton className="h-9 w-28" />
+            <Skeleton className="h-9 w-28" />
+            <Skeleton className="h-9 w-40" />
+            <Skeleton className="size-9" />
+            <Skeleton className="size-9" />
+          </div>
+        </div>
+        <div className="grid gap-4 lg:min-h-[36rem] lg:flex-1 lg:grid-cols-2 min-[110rem]:grid-cols-[1fr_1fr_1.1fr]">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className={cn('flex flex-col gap-3', i === 2 && 'hidden min-[110rem]:flex')}>
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-96 w-full lg:flex-1" />
+            </div>
+          ))}
         </div>
       </Page>
     )
