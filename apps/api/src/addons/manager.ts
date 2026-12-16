@@ -180,12 +180,12 @@ export async function packFiles(server: ServerRow): Promise<PackContents> {
   const modpack = linked(server) ? await modpackClient(server) : null
   let base: Omit<PackContents, 'files'>
   if (modpack) {
-    for (const f of modpack.files) if (f.client !== false) out.set(f.path, f)
+    for (const f of modpack.files) out.set(f.path, f)
     for (const dir of modpack.dirs) await addTree(out, dir)
     base = { minecraft: modpack.minecraft, loader: modpack.loader, loaderVersion: modpack.loaderVersion }
   } else {
-    const { prepared, files, known } = await load(server)
-    for (const f of files) if (f.enabled && f.path.startsWith('mods/') && !known.get(f.sha1)?.info.serverOnly) out.set(f.path, { path: f.path, file: await resolveInside(server.id, f.path, false), sha1: f.sha1 })
+    const { prepared, files } = await load(server)
+    for (const f of files) if (f.enabled && f.path.startsWith('mods/')) out.set(f.path, { path: f.path, file: await resolveInside(server.id, f.path, false), sha1: f.sha1 })
     const ctx = prepared[0]?.ctx
     base = { minecraft: ctx?.params.gameVersion ? await gameVersion(ctx) : null, loader: ctx?.params.loader?.toLowerCase() || null, loaderVersion: null }
   }
@@ -198,8 +198,7 @@ async function withSides(server: ServerRow, files: ScannedFile[], entries: Addon
   if (!pack) return []
   const isMod = (f: PackFile) => f.path.startsWith('mods/') && f.path.endsWith('.jar')
   const forPlayers = new Set(pack.files.filter(isMod).map((f) => f.sha1))
-  const serverOnly = linked(server) ? ((await modpackClient(server))?.files.filter((f) => f.client === false && isMod(f)) ?? []) : []
-  const mods = [...pack.files.filter(isMod), ...serverOnly]
+  const mods = pack.files.filter(isMod)
   const bySha = new Map(files.map((f) => [f.path, f.sha1]))
   for (const e of entries) e.side = e.path.startsWith(`${CLIENT_DIR}/`) ? 'client' : forPlayers.has(bySha.get(e.path)!) ? 'both' : 'server'
   const present = new Set(files.map((f) => f.sha1))
