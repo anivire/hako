@@ -110,6 +110,7 @@ export function errorMessage(error: unknown, t: TFunction): string {
     FORBIDDEN: 'errors.forbidden',
     CURSEFORGE_KEY_MISSING: 'errors.curseforgeKeyMissing',
     CURSEFORGE_KEY_INVALID: 'errors.curseforgeKeyInvalid',
+    CURSEFORGE_SEARCH_DENIED: 'errors.curseforgeSearchDenied',
     PACK_NOT_FOUND: 'packs.errors.notFound',
     PACK_ENTRY_EXISTS: 'packs.errors.exists',
     PACK_TYPE_UNSUPPORTED: 'packs.errors.type',

@@ -73,7 +73,7 @@ export async function cf<T>(url: string, body?: unknown): Promise<T> {
     return null
   })
   if (!res?.ok) {
-    if (res) console.warn(`[hako] curseforge ${url.split('?')[0]}: HTTP ${res.status} ${(await res.text().catch(() => '')).replace(/s+/g, ' ').slice(0, 300)}`)
+    if (res) console.warn(`[hako] curseforge ${url.split('?')[0]}: HTTP ${res.status} ${(await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)}`)
     if (res?.status === 401 || res?.status === 403) badRequest('CURSEFORGE_KEY_INVALID')
     throw new HTTPException(502, { message: 'UPSTREAM_FAILED' })
   }

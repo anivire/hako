@@ -199,7 +199,10 @@ async function cfSearch(target: Target, o: SearchOptions): Promise<{ items: Pack
     if (!id) return { items: [], more: false }
     q.set('categoryId', String(id))
   }
-  const data = await cfGet<CfMod[]>(`/mods/search?${q}`)
+  const data = await cfGet<CfMod[]>(`/mods/search?${q}`).catch((e: unknown) => {
+    if (e instanceof HTTPException && e.message === 'CURSEFORGE_KEY_INVALID') badRequest('CURSEFORGE_SEARCH_DENIED')
+    throw e
+  })
   return {
     more: data.length === PAGE && index + PAGE < 10_000,
     items: data.map((m) => ({ platform: 'curseforge', id: String(m.id), slug: m.slug, name: m.name, description: m.summary, author: m.authors[0]?.name ?? '', icon: m.logo?.thumbnailUrl ?? null, downloads: m.downloadCount, updatedAt: m.dateModified, url: cfUrl(m), also: [] })),

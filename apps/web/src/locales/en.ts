@@ -199,6 +199,7 @@ export const en: Messages = {
     userHasServers: 'Delete this user’s servers first',
     deleteSelf: 'You cannot delete yourself',
     curseforgeKeyMissing: 'CurseForge needs CURSEFORGE_API_KEY in the panel settings',
+    curseforgeSearchDenied: 'CurseForge does not allow this API key to search mods. Everything else works: import matching, versions and updates. Search on Modrinth or ask CurseForge support for search access',
     curseforgeKeyInvalid: 'CurseForge rejected the API key: check it under Admin → Providers',
   },
   servers: {

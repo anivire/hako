@@ -197,6 +197,7 @@ export const ru = {
     userHasServers: 'Сначала удалите серверы этого пользователя',
     deleteSelf: 'Нельзя удалить себя',
     curseforgeKeyMissing: 'Для CurseForge нужен CURSEFORGE_API_KEY в настройках панели',
+    curseforgeSearchDenied: 'CurseForge не разрешает этому ключу API поиск модов. Остальное работает: опознание при импорте, версии и обновления. Ищите через Modrinth или запросите доступ к поиску в поддержке CurseForge',
     curseforgeKeyInvalid: 'CurseForge не принял ключ API: проверьте его в админке, в разделе «Провайдеры»',
   },
   servers: {
