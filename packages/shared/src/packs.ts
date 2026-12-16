@@ -150,7 +150,14 @@ export type PackChange =
   | { kind: 'version' | 'side'; name: string; icon: string | null; from: string; to: string }
   | { kind: 'target'; from: string; to: string }
 
+export const packRestoreSchema = z.object({
+  revision: z.number().int().positive(),
+  current: z.number().int().positive(),
+})
+
 export interface PackRevision {
+  legacy: boolean
+  restoredFrom?: number
   revision: number
   user: string | null
   at: string

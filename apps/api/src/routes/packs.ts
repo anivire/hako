@@ -8,7 +8,8 @@ import { startJob } from '../lib/jobs'
 import { parseBody } from '../lib/validate'
 import { optionSource } from '../options'
 import { categories, projectDetails, projectVersions, search, versionChangelog } from '../packs/catalog'
-import { actor, packHistory } from '../packs/history'
+import { addLocalJar } from '../packs/local'
+import { actor, packHistory, restoreRevision } from '../packs/history'
 import { exportMrpack, loaderVersions } from '../packs/export'
 import { addEntry, applyUpdates, bump, createPack, deletePack, listPacks, loadPack, packTree, packUpdates, removeEntries, retarget, toPack, updateEntries, updateEntry, updatePack, uploadJar } from '../packs/store'
 import { fileRoutes } from './files'
@@ -47,6 +48,11 @@ export const packRoutes = new Hono<AppEnv>()
   .get('/:id/history', (c) => {
     loadPack(c.req.param('id'))
     return c.json(packHistory(c.req.param('id')))
+  })
+  .post('/:id/history/restore', async (c) => {
+    const { revision, current } = await parseBody(c, packRestoreSchema)
+    await restoreRevision(c.req.param('id'), revision, current)
+    return c.json(toPack(c.req.param('id'), c.get('user')))
   })
   .patch('/:id', async (c) => {
     updatePack(c.req.param('id'), await parseBody(c, packUpdateSchema))

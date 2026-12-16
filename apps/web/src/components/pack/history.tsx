@@ -1,9 +1,10 @@
 import { RiAddFill, RiArrowLeftRightFill, RiArrowUpFill, RiEyeFill, RiEyeOffFill, RiFileEditFill, RiFlagFill, RiGamepadFill, RiSubtractFill } from '@remixicon/react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Pack, PackChange, PackRevision } from '@hako/shared'
-import { Button, EmptyState, Skeleton, cn } from '@hako/ui'
+import { Button, EmptyState, Skeleton, cn, toast } from '@hako/ui'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ask } from '../../lib/confirm'
 import { api } from '../../lib/api'
 import { errorMessage, keys } from '../../lib/queries'
 import { ProjectIcon } from './bits'
@@ -48,7 +49,7 @@ function ChangeRow({ change }: { change: PackChange }) {
   )
 }
 
-function RevisionCard({ item }: { item: PackRevision }) {
+function RevisionCard({ item, restore, pending }: { item: PackRevision; restore?: () => void; pending?: number }) {
   const { t, i18n } = useTranslation()
   const [all, setAll] = useState(false)
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' })
@@ -60,13 +61,19 @@ function RevisionCard({ item }: { item: PackRevision }) {
         <span className="font-medium">{item.user ?? t('packs.history.system')}</span>
         <span className="text-xs text-subtle-foreground">{date.format(new Date(item.at))}</span>
         <span className="ml-auto font-mono text-xs text-subtle-foreground">#{item.revision}</span>
+        {restore ? (
+          <Button size="sm" variant="ghost" disabled={pending !== undefined} loading={pending === item.revision} onClick={restore}>
+            {t('packs.history.restore')}
+          </Button>
+        ) : null}
       </div>
+      {item.restoredFrom ? <p className="text-xs text-accent">{t('packs.history.restored', { revision: item.restoredFrom })}</p> : null}
       {item.baseline ? (
         <p className="flex items-center gap-2 text-[0.8125rem] text-muted-foreground">
           <RiFlagFill className="size-4 shrink-0" />
           {t('packs.history.baseline')}
         </p>
-      ) : !item.changes.length ? (
+      ) : !item.changes.length && !item.restoredFrom ? (
         <p className="flex items-center gap-2 text-[0.8125rem] text-muted-foreground">
           <RiFileEditFill className="size-4 shrink-0" />
           {t('packs.history.other')}
@@ -87,8 +94,29 @@ function RevisionCard({ item }: { item: PackRevision }) {
   )
 }
 
-export function PackHistory({ pack }: { pack: Pack }) {
+export function PackHistory({ pack, onRestore }: { pack: Pack; onRestore: (next: Pack) => void }) {
   const { t } = useTranslation()
+  const client = useQueryClient()
+  const restore = useMutation({
+    mutationFn: ({ revision, current }: { revision: number; current: number }) => api.restorePack(pack.id, revision, current),
+    onSuccess: (next, { revision }) => {
+      onRestore(next)
+      toast.success(t('packs.history.restored', { revision }))
+    },
+    onError: (e) => {
+      toast.error(errorMessage(e, t))
+      void client.invalidateQueries({ queryKey: keys.pack(pack.id) })
+    },
+  })
+  const confirmRestore = async (item: PackRevision) => {
+    const ok = await ask({
+      title: t('packs.history.confirm', { revision: item.revision }),
+      description: t(item.legacy ? 'packs.history.legacyHint' : 'packs.history.hint'),
+      confirm: t('packs.history.restore'),
+      danger: true,
+    })
+    if (ok) restore.mutate({ revision: item.revision, current: pack.revision })
+  }
   const history = useQuery({ queryKey: [...keys.packHistory(pack.id), pack.revision], queryFn: () => api.packHistory(pack.id) })
   if (history.isPending)
     return (
@@ -103,7 +131,7 @@ export function PackHistory({ pack }: { pack: Pack }) {
   return (
     <ol className="flex flex-col">
       {history.data.map((item) => (
-        <RevisionCard key={`${item.revision}-${item.at}`} item={item} />
+        <RevisionCard key={`${item.revision}-${item.at}`} item={item} restore={item.revision < pack.revision ? () => void confirmRestore(item) : undefined} pending={restore.isPending ? restore.variables.revision : undefined} />
       ))}
     </ol>
   )

@@ -263,7 +263,11 @@ export function PackPage() {
       <Dialog open={dialog === 'history'} onOpenChange={close}>
         <DialogContent title={t('packs.history.title')} className={DRAWER}>
           <div className="px-6 pb-6 pt-2">
-            <PackHistory pack={p} />
+            <PackHistory pack={p} onRestore={(next) => {
+              onPack(next)
+              setSelected(null)
+              void client.invalidateQueries({ queryKey: keys.servers })
+            }} />
           </div>
         </DialogContent>
       </Dialog>
