@@ -46,7 +46,7 @@ export function linkable(server: ServerRow): boolean {
   return server.variables.KIND !== 'modpack' && Boolean(serverGame(server)?.addons.some((a) => a.source === 'modrinth'))
 }
 
-async function readManifest(server: ServerRow): Promise<Manifest | null> {
+export async function readManifest(server: ServerRow): Promise<Manifest | null> {
   const text = await fs.readFile(await resolveInside(server.id, MANIFEST, false), 'utf8').catch(() => null)
   try {
     return text ? (JSON.parse(text) as Manifest) : null
@@ -110,11 +110,15 @@ async function plan(server: ServerRow, pack: PackRow) {
   const extra = await overrides(pack.id)
   const before = new Map(old?.files.map((f) => [f.key, f]) ?? [])
   const paths = new Set(want.map((w) => w.path))
+  if (paths.size !== want.length) badRequest('PACK_LOCAL_CONFLICT')
   const fresh: Wanted[] = []
   for (const w of want) {
     const target = await resolveInside(server.id, w.path, false)
     const recorded = old?.files.some((f) => f.path === w.path && f.sha1 === w.sha1)
-    const ok = recorded ? await exists(target) : Boolean(w.sha1) && (await sha1Of(target)) === w.sha1
+    const previous = old?.files.find((file) => file.path === w.path) ?? old?.overrides.find((file) => file.path === w.path)
+    const actual = recorded ? null : await sha1Of(target)
+    if (actual && actual !== w.sha1 && actual !== previous?.sha1) badRequest('PACK_LOCAL_CONFLICT')
+    const ok = recorded ? await exists(target) : Boolean(w.sha1) && actual === w.sha1
     if (!ok) fresh.push(w)
   }
   const stale = (old?.files ?? []).filter((f) => !paths.has(f.path))
@@ -189,22 +193,33 @@ async function place(server: ServerRow, packId: string, w: Wanted): Promise<bool
   return true
 }
 
-export async function syncPack(server: ServerRow, packId: string, progress: Progress = () => {}): Promise<{ skipped: string[] }> {
+export async function syncPack(server: ServerRow, packId: string, progress: Progress = () => {}, automatic = false): Promise<{ skipped: string[] }> {
   if (!linkable(server)) badRequest('PACK_SERVER_UNSUPPORTED')
   const pack = loadPack(packId)
   const p = await plan(server, pack)
-  for (const f of p.stale) await fs.rm(await resolveInside(server.id, f.path, false), { force: true })
+  if (automatic) {
+    for (const w of p.fresh) {
+      if (!w.entry.downloadUrl && (!w.sha1 || !(await exists(jarFile(pack.id, w.sha1))))) throw new Error(`Upload ${w.name} in the modpack builder before starting`)
+    }
+  }
   const skipped: string[] = []
   const total = p.fresh.length + p.changedOverrides.length
   let done = 0
   progress(0, total, 'download')
   for (let i = 0; i < p.fresh.length; i += 4) {
-    await Promise.all(
+    const results = await Promise.allSettled(
       p.fresh.slice(i, i + 4).map(async (w) => {
         if (!(await place(server, pack.id, w))) skipped.push(w.name)
         progress(++done, total, 'download')
       }),
     )
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed) throw failed.reason
+  }
+  if (automatic && skipped.length) throw new Error(`Missing modpack files: ${skipped.join(', ')}`)
+  for (const f of p.stale) {
+    const file = await resolveInside(server.id, f.path, false)
+    if ((await sha1Of(file)) === f.sha1) await fs.rm(file, { force: true })
   }
   for (const o of p.changedOverrides) {
     await writeInside(server, o.path, (target) => fs.copyFile(o.file, target))

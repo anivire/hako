@@ -1,7 +1,7 @@
 import { RiEditFill, RiLinkUnlinkM, RiRefreshLine, RiStackFill } from '@remixicon/react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Server } from '@hako/shared'
-import { Alert, Button, toast } from '@hako/ui'
+import { Alert, Badge, Button, Card, Tooltip, toast } from '@hako/ui'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'

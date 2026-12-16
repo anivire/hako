@@ -58,7 +58,7 @@ export function PackProblems({ pack, onPack, onOpen, selected }: { pack: Pack; o
   const [removing, setRemoving] = useState<PackEntry | null>(null)
   const byId = new Map(pack.entries.map((e) => [e.id, e]))
   const add = useMutation({
-    mutationFn: (dep: { platform: PackEntry['platform']; projectId: string }) => api.addPackEntry(pack.id, dep.platform, dep.projectId),
+    mutationFn: (dep: { platform: Selection['platform']; projectId: string }) => api.addPackEntry(pack.id, dep.platform, dep.projectId),
     onSuccess: ({ pack: next, added }) => {
       onPack(next)
       toast.success(t('packs.added', { names: added.join(', ') }))
@@ -66,7 +66,7 @@ export function PackProblems({ pack, onPack, onOpen, selected }: { pack: Pack; o
     onError: (e) => toast.error(errorMessage(e, t)),
   })
   const addAll = useMutation({
-    mutationFn: async (deps: { platform: PackEntry['platform']; projectId: string }[]) => {
+    mutationFn: async (deps: { platform: Selection['platform']; projectId: string }[]) => {
       const names: string[] = []
       for (const dep of deps) {
         const res = await api.addPackEntry(pack.id, dep.platform, dep.projectId)

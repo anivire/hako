@@ -130,14 +130,14 @@ test('syncing a server places pack files, keeps foreign ones and cleans up after
   const dir = serverDir('mc1')
   fs.mkdirSync(path.join(dir, 'mods'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'mods/mine.jar'), 'mine')
-  assert.deepEqual(await packDiff(server, id), { added: ['A', 'B'], updated: [], removed: [], overrides: 2, manual: [] })
+  assert.deepEqual(await packDiff(server, id), { local: ['mods/mine.jar'], added: ['A', 'B'], updated: [], removed: [], overrides: 2, manual: [] })
   assert.deepEqual(await syncPack(server, id), { skipped: [] })
   assert.equal(fs.readFileSync(path.join(dir, 'mods/a.jar'), 'utf8'), 'manual jar')
   assert.equal(fs.readFileSync(path.join(dir, 'client/mods/b.jar'), 'utf8'), 'manual jar')
   assert.equal(fs.readFileSync(path.join(dir, 'client/config/x.toml'), 'utf8'), 'a = 1')
   assert.deepEqual([...(await serverOnlyMods(server))], ['mods/a.jar'])
   fs.writeFileSync(path.join(dir, 'config/x.toml'), 'edited on the server')
-  assert.deepEqual(await packDiff(server, id), { added: [], updated: [], removed: [], overrides: 0, manual: [] })
+  assert.deepEqual(await packDiff(server, id), { local: ['mods/mine.jar'], added: [], updated: [], removed: [], overrides: 0, manual: [] })
   db.delete(packEntries).run()
   fs.rmSync(path.join(packTree(id), 'overrides/config/x.toml'))
   await syncPack(server, id)
@@ -147,7 +147,7 @@ test('syncing a server places pack files, keeps foreign ones and cleans up after
   assert.equal(fs.existsSync(path.join(dir, 'client/config/x.toml')), false)
 })
 
-test('importing a server turns its mods into a pack and keeps the rest as overrides', async () => {
+test('importing a server registers unknown mods locally and keeps configs as overrides', async () => {
   const { db, runMigrations } = await import('../db/client')
   runMigrations()
   const { servers, users } = await import('../db/schema')

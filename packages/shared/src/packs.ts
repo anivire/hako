@@ -174,7 +174,13 @@ export interface PackRetargetChange {
   to: string | null
 }
 
+export const packSyncSchema = z.object({
+  packId: z.string().min(1).max(32),
+  importLocal: z.boolean().default(false),
+})
+
 export interface PackDiff {
+  local?: string[]
   added: string[]
   removed: string[]
   updated: string[]

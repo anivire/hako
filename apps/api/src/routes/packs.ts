@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { PACK_LOADERS, PACK_PLATFORMS, PACK_SORTS, PACK_TYPES, type PackPlatform, packCreateSchema, packEntryAddSchema, packEntryUpdateSchema, packEntriesUpdateSchema, packIdsSchema, packRetargetSchema, packUpdateSchema } from '@hako/shared'
+import { PACK_LOADERS, PACK_PLATFORMS, PACK_SORTS, PACK_TYPES, type PackPlatform, packCreateSchema, packEntryAddSchema, packEntryUpdateSchema, packEntriesUpdateSchema, packIdsSchema, packRestoreSchema, packRetargetSchema, packUpdateSchema } from '@hako/shared'
 import { type AppEnv, requireAuth } from '../lib/auth'
 import { badRequest } from '../lib/http'
 import { proxyIcon } from '../lib/icon'
@@ -18,7 +18,13 @@ const MAX_JAR = 256 * 1024 * 1024
 
 const platformOf = (raw: string): PackPlatform => ((PACK_PLATFORMS as readonly string[]).includes(raw) ? (raw as PackPlatform) : badRequest('PACK_PLATFORM_UNKNOWN'))
 const oneOf = <T extends string>(list: readonly T[], raw: string | undefined, fallback: T): T => ((list as readonly string[]).includes(raw ?? '') ? (raw as T) : fallback)
-const target = (id: string) => {
+const target = (id: string, query: Record<string, string>) => {
+  if (id === 'catalog') {
+    const loader = PACK_LOADERS.find((value) => value === query.loader)
+    const minecraft = query.minecraft
+    if (!loader || !minecraft || !/^[a-zA-Z0-9._+-]{1,64}$/.test(minecraft)) badRequest('ADDONS_UNSUPPORTED')
+    return { loader, minecraft }
+  }
   const pack = loadPack(id)
   return { minecraft: pack.minecraft, loader: pack.loader }
 }

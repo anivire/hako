@@ -11,7 +11,7 @@ import { errorMessage } from '../../lib/queries'
 import { PlatformMark } from '../provider-icon'
 import { ProjectIcon, RichText, SideBadge } from './bits'
 import { ManualUpload, type Selection } from './contents'
-import { useAddEntry } from './search'
+import { type Catalog, useAddEntry } from './search'
 
 type Tab = 'about' | 'versions' | 'dependencies' | 'gallery'
 
@@ -25,7 +25,7 @@ const linkHost = (url: string) => {
 
 const LINK_ICONS = { source: RiCodeSSlashFill, issues: RiBugFill, wiki: RiBookOpenFill, discord: RiDiscordFill, website: RiGlobalFill, donate: RiHeartFill }
 
-function Changelog({ pack, selection, version }: { pack: Pack; selection: Selection; version: PackVersion }) {
+function Changelog({ pack, selection, version }: { pack: Catalog; selection: Selection; version: PackVersion }) {
   const { t } = useTranslation()
   const remote = useQuery({ queryKey: ['pack-changelog', selection.platform, selection.id, version.id], queryFn: () => api.packChangelog(pack.id, selection.platform, selection.id, version.id), enabled: !version.changelog, staleTime: Infinity })
   const text = version.changelog ?? remote.data?.changelog
@@ -97,7 +97,7 @@ function Versions({ pack, selection, versions, current, onUse, busy }: { pack: C
   )
 }
 
-function DependencyList({ pack, title, deps, onSelect, onAdd, busy }: { pack: Pack; title: string; deps: PackDependency[]; onSelect: (selection: Selection) => void; onAdd?: (dep: PackDependency) => void; busy: string | null }) {
+function DependencyList({ pack, title, deps, onSelect, onAdd, busy }: { pack: Catalog; title: string; deps: PackDependency[]; onSelect: (selection: Selection) => void; onAdd?: (dep: PackDependency) => void; busy: string | null }) {
   const { t } = useTranslation()
   if (!deps.length) return null
   return (
@@ -158,9 +158,9 @@ function Header({ project, pack, selection, action, onClose, onAuthor }: { onAut
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 self-stretch">
           <div className="flex items-start gap-2">
             <h2 className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-lg font-semibold leading-6 tracking-tight">
+              <PlatformMark id={project.platform} className="size-4 shrink-0" />
               <span className="break-words">{project.name}</span>
               <span className="flex items-center gap-1.5">
-                <PlatformMark id={project.platform} />
                 <a href={project.url} target="_blank" rel="noreferrer" aria-label={t('packs.openPage')} className="text-subtle-foreground hover:text-foreground">
                   <RiExternalLinkLine className="size-4" />
                 </a>
@@ -235,7 +235,7 @@ function Header({ project, pack, selection, action, onClose, onAuthor }: { onAut
           </div>
         ))}
       </dl>
-      {entry?.downloadUrl === null && !entry.uploaded ? (
+      {entry && 'downloadUrl' in entry && entry.downloadUrl === null && !entry.uploaded ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning-soft px-3 py-2 text-[0.8125rem]">
           <span>{t('packs.manual.hint')}</span>
         </div>

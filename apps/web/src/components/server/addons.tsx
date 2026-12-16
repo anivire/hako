@@ -1,5 +1,6 @@
-import { RiCheckFill, RiCheckboxCircleFill, RiCloseFill, RiErrorWarningFill, RiArrowUpCircleFill, RiExternalLinkLine, RiSortDesc, RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightSLine, RiDeleteBinFill, RiLinkUnlinkM, RiDownloadFill, RiExternalLinkFill, RiFileCopyFill, RiPuzzle2Fill, RiRefreshLine, RiRefreshFill, RiSearchFill, RiUploadCloud2Fill } from '@remixicon/react'
+import { RiPauseCircleFill, RiStackFill, RiCheckFill, RiCheckboxCircleFill, RiCloseFill, RiErrorWarningFill, RiArrowUpCircleFill, RiExternalLinkLine, RiSortDesc, RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightSLine, RiDeleteBinFill, RiLinkUnlinkM, RiDownloadFill, RiExternalLinkFill, RiFileCopyFill, RiPuzzle2Fill, RiRefreshLine, RiRefreshFill, RiSearchFill, RiUploadCloud2Fill } from '@remixicon/react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { PACK_LOADERS, PACK_PLATFORMS } from '@hako/shared'
 import type { AddonEntry, AddonProject, AddonSourceInfo, AddonUpdate, AddonsOverview, GameTemplate, PackStats, Server } from '@hako/shared'
 import { Alert, Badge, Button, Card, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Input, Progress, Segmented, Select, Skeleton, Spinner, Switch, Tooltip, cn, toast } from '@hako/ui'
 import { useRef, useState } from 'react'
@@ -58,13 +59,13 @@ function InstalledRow({ server, entry, update, onChanged, locked }: { server: Se
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           {entry.url ? (
-            <a href={entry.url} target="_blank" rel="noreferrer" className="break-words text-sm font-medium transition-colors hover:text-accent hover:underline">
+            <a href={entry.url} target="_blank" rel="noreferrer" className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium transition-colors hover:text-accent hover:underline">
               {entry.name}
             </a>
           ) : (
-            <span className="break-words text-sm font-medium">{entry.name}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium">{entry.name}</span>
           )}
-          {entry.version ? <span className="font-mono text-xs text-muted-foreground">{entry.version}</span> : null}
+          {entry.version ? <span className="min-w-0 break-all font-mono text-xs text-muted-foreground">{entry.version}</span> : null}
           {update ? (
             <Badge variant="accent" size="sm">
               <RiArrowUpCircleFill />
@@ -130,23 +131,26 @@ function Installed({ server, overview }: { server: Server; overview: AddonsOverv
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>(() => {
     const stored = readStorage(SORT_KEY) as Sort | null
-    return stored && SORTS.includes(stored) ? stored : 'name'
+    return stored && SORTS.includes(stored) ? stored : 'recent'
   })
-  const canUpdate = Boolean(overview.sources[0]?.updates) && !overview.modpack && overview.entries.some((e) => e.source)
+  const entries = overview.entries
+  const canUpdate = !server.pack && Boolean(overview.sources[0]?.updates) && !overview.modpack && entries.some((e) => e.source)
   const updates = useQuery({
     queryKey: ['addon-updates', server.id],
     queryFn: () => api.addonUpdates(server.id),
     enabled: canUpdate,
     staleTime: 10 * 60_000,
   })
+  const installedPaths = new Set(entries.map((e) => e.path))
+  const available = canUpdate ? updates.data?.filter((u) => installedPaths.has(u.path)) : undefined
   const refresh = () => {
     client.invalidateQueries({ queryKey: keys.addons(server.id) })
-    if (updates.data) void updates.refetch()
+    if (available) void updates.refetch()
   }
   const [jobs, setJobs] = useState<UpdateJob[]>([])
   const running = jobs.some((j) => j.status === 'queued' || j.status === 'updating')
   const updateAll = async () => {
-    const list: UpdateJob[] = (updates.data ?? []).map((u) => {
+    const list: UpdateJob[] = (available ?? []).map((u) => {
       const entry = overview.entries.find((e) => e.path === u.path)
       return { path: u.path, name: entry?.name ?? u.path, icon: entry?.icon ?? null, from: entry?.version ?? null, to: u.version, status: 'queued' }
     })
@@ -167,7 +171,7 @@ function Installed({ server, overview }: { server: Server; overview: AddonsOverv
     await Promise.all([worker(), worker()])
     refresh()
   }
-  const byPath = new Map((updates.data ?? []).map((u) => [u.path, u]))
+  const byPath = new Map((available ?? []).map((u) => [u.path, u]))
   const needle = query.trim().toLowerCase()
   const order: Record<Sort, (a: AddonEntry, b: AddonEntry) => number> = {
     name: (a, b) => a.name.localeCompare(b.name),
@@ -175,8 +179,8 @@ function Installed({ server, overview }: { server: Server; overview: AddonsOverv
     size: (a, b) => b.size - a.size,
     updates: (a, b) => Number(byPath.has(b.path)) - Number(byPath.has(a.path)) || a.name.localeCompare(b.name),
   }
-  const shown = overview.entries.filter((e) => !needle || `${e.name} ${e.fileName}`.toLowerCase().includes(needle)).sort(order[sort])
-  const enabled = overview.entries.filter((e) => e.enabled).length
+  const activeSort = sort === 'updates' && !canUpdate ? 'name' : sort
+  const shown = entries.filter((e) => !needle || `${e.name} ${e.fileName}`.toLowerCase().includes(needle)).sort(order[activeSort])
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -185,7 +189,7 @@ function Installed({ server, overview }: { server: Server; overview: AddonsOverv
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('addons.filter')} aria-label={t('addons.filter')} className="pl-9" />
         </div>
         <Select
-          value={sort}
+          value={activeSort}
           onValueChange={(next) => {
             setSort(next as Sort)
             writeStorage(SORT_KEY, next)
@@ -201,41 +205,38 @@ function Installed({ server, overview }: { server: Server; overview: AddonsOverv
             </Button>
           </Tooltip>
         ) : null}
-        {updates.data?.length ? (
+        {available?.length ? (
           <Button variant="accent" onClick={() => void updateAll()} loading={running}>
             <RiUploadCloud2Fill />
-            {t('addons.updateAll', { count: updates.data.length })}
+            {t('addons.updateAll', { count: available.length })}
           </Button>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[0.8125rem] text-muted-foreground">
-        <span>{t('addons.summary', { total: overview.entries.length, enabled })}</span>
-        {overview.modpack ? null : (
-          <span className="flex items-center gap-1.5">
-            {updates.isFetching ? (
-              <>
-                <Spinner className="size-3.5" />
-                {t('addons.checking')}
-              </>
-            ) : updates.data?.length ? (
-              <span className="text-accent">{t('addons.updatesAvailable', { count: updates.data.length })}</span>
-            ) : updates.data ? (
-              <span className="text-success">{t('addons.upToDate')}</span>
-            ) : (
-              t('addons.restartHint')
-            )}
-          </span>
-        )}
-      </div>
+      {!overview.modpack && !server.pack ? (
+        <div className="flex items-center justify-end gap-1.5 text-[0.8125rem] text-muted-foreground">
+          {updates.isFetching ? (
+            <>
+              <Spinner className="size-3.5" />
+              {t('addons.checking')}
+            </>
+          ) : available?.length ? (
+            <span className="text-accent">{t('addons.updatesAvailable', { count: available.length })}</span>
+          ) : available ? (
+            <span className="text-success">{t('addons.upToDate')}</span>
+          ) : (
+            t('addons.restartHint')
+          )}
+        </div>
+      ) : null}
       {jobs.length ? <UpdatePanel server={server} jobs={jobs} onClose={() => setJobs([])} /> : null}
-      {!overview.entries.length ? (
+      {!entries.length ? (
         <EmptyState title={t('addons.noneInstalled')} description={overview.sources.length ? t('addons.noneInstalledHint') : t('addons.noneInstalledFiles')} />
       ) : !shown.length ? (
         <EmptyState title={t('addons.nothingFound')} />
       ) : (
         <Card className="flex flex-col p-1.5">
           {shown.map((entry) => (
-            <InstalledRow key={entry.path} server={server} entry={entry} update={byPath.get(entry.path)} onChanged={refresh} locked={overview.modpack} />
+            <InstalledRow key={entry.path} server={server} entry={entry} update={byPath.get(entry.path)} onChanged={refresh} locked={overview.modpack || Boolean(server.pack)} />
           ))}
         </Card>
       )}
@@ -631,7 +632,7 @@ function PackSync({ server, modpack, stats }: { server: Server; modpack: boolean
               {t('addons.packCopy')}
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">{t(modpack ? 'addons.packModpackFiles' : 'addons.packClientMods')}</p>
+          <p className="text-xs text-muted-foreground">{t(server.pack ? 'addons.shareBuilder' : modpack ? 'addons.packModpackFiles' : 'addons.packClientMods')}</p>
         </>
       ) : null}
     </Card>
@@ -671,54 +672,88 @@ export function ServerAddons({ server, game }: { server: Server; game: GameTempl
   if (overview.isPending) return <AddonsSkeleton />
   if (overview.error) return <EmptyState title={errorMessage(overview.error, t)} />
   const data = overview.data
+  const picker = view === 'catalog' && !server.pack ? serverCatalog(server, data) : null
   const source = data.sources[0]
   const catalog = data.sources.find((s) => s.id === catalogId && !s.missing) ?? source!
+  const installed = view === 'installed' || !source || data.modpack
+  const enabled = data.entries.filter((entry) => entry.enabled).length
+  const disabled = data.entries.length - enabled
   const loaderIcon = data.loader ? game.variables.flatMap((v) => v.options ?? []).find((o) => o.icon && o.value.toLowerCase() === data.loader!.toLowerCase()) : undefined
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Segmented
-          value={view}
-          onChange={setView}
-          options={[
-            {
-              value: 'installed',
-              label: t('addons.installedTitle'),
-              count: data.entries.length,
-            },
-            {
-              value: 'catalog',
-              label: t('addons.browse'),
-              disabled: !source || data.modpack,
-              title: data.modpack ? t('addons.lockedTitle') : source ? undefined : t('addons.unsupported'),
-            },
-          ]}
-        />
-        {data.loader ? (
-          <div className="flex items-center gap-1.5">
-            <Badge variant="neutral">
-              {loaderIcon ? <GameIcon src={loaderIcon.icon} className="size-3.5 rounded-[3px]" /> : null}
-              {loaderIcon ? text(loaderIcon.label) || data.loader : data.loader}
-            </Badge>
-            {data.gameVersion ? (
-              <Badge variant="neutral" className="font-mono">
-                {data.gameVersion}
-              </Badge>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
       {data.modpack ? <ModpackLock server={server} /> : null}
       {server.pack ? <PackLink server={{ ...server, pack: server.pack }} /> : !data.modpack && data.loader && server.addons === 'mods' ? <PackImport server={server} /> : null}
+      {server.pack ? (
+        <Alert
+          variant="info"
+          icon={<RiStackFill />}
+          title={
+            <>
+              {t('addons.managed')}{' '}
+              <TLink className="font-medium underline underline-offset-2" to={`/packs/${server.pack.id}`}>{server.pack.name}</TLink>
+            </>
+          }
+        />
+      ) : null}
       {data.pack ? <PackSync server={server} modpack={data.modpack} stats={data.shared} /> : null}
-      {view === 'installed' || !source || data.modpack ? (
-        <Installed server={server} overview={data} />
-      ) : (
-        <div className="flex flex-col gap-3">
-          {data.sources.length > 1 ? <Segmented size="sm" value={catalog.id} onChange={(id) => setCatalogId(id)} options={data.sources.map((s) => ({ value: s.id, label: s.name, disabled: Boolean(s.missing), title: s.missing ? errorMessage(new ApiError(400, s.missing), t) : undefined }))} /> : null}
-          <Catalog key={catalog.id} server={server} source={catalog} overview={data} />
-        </div>
-      )}
+      {!server.pack ? (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Segmented
+              value={view}
+              onChange={setView}
+              options={[
+                {
+                  value: 'installed',
+                  label: t('addons.installedTitle'),
+                  count: data.entries.length,
+                },
+                {
+                  value: 'catalog',
+                  label: t('addons.browse'),
+                  disabled: !source || data.modpack,
+                  title: data.modpack ? t('addons.lockedTitle') : source ? undefined : t('addons.unsupported'),
+                },
+              ]}
+            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {installed && data.entries.length > 0 ? (
+                <>
+                  <Badge variant="success">
+                    <RiCheckboxCircleFill />
+                    {t('addons.enabledCount', { count: enabled })}
+                  </Badge>
+                  {disabled > 0 ? (
+                    <Badge variant="neutral">
+                      <RiPauseCircleFill />
+                      {t('addons.disabledCount', { count: disabled })}
+                    </Badge>
+                  ) : null}
+                </>
+              ) : null}
+              <div className="flex items-center gap-1.5 empty:hidden">
+                {data.loader ? (
+                  <Badge variant="neutral">
+                    {loaderIcon ? <GameIcon src={loaderIcon.icon} className="size-3.5 rounded-[3px]" /> : null}
+                    {loaderIcon ? text(loaderIcon.label) || data.loader : data.loader}
+                  </Badge>
+                ) : null}
+                {data.gameVersion ? <Badge variant="neutral" className="font-mono">{data.gameVersion}</Badge> : null}
+              </div>
+            </div>
+          </div>
+          {installed ? (
+            <Installed server={server} overview={data} />
+          ) : picker ? (
+            <ServerPicker catalog={picker} />
+          ) : (
+            <div className="flex flex-col gap-3">
+              {data.sources.length > 1 ? <Segmented size="sm" value={catalog.id} onChange={(id) => setCatalogId(id)} options={data.sources.map((s) => ({ value: s.id, label: s.name, disabled: Boolean(s.missing), title: s.missing ? errorMessage(new ApiError(400, s.missing), t) : undefined }))} /> : null}
+              <Catalog key={catalog.id} server={server} source={catalog} overview={data} />
+            </div>
+          )}
+        </>
+      ) : null}
     </div>
   )
 }

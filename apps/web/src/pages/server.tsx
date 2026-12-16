@@ -163,6 +163,7 @@ function ServerView({ id }: { id: string }) {
         <EmptyState title={t('errors.gameUnknown')} />
       </Page>
     )
+  const managedAddons = Boolean(s.pack || addons.data?.modpack)
   const tabs: Tab[] = [
     'overview',
     ...(mapProviders(game, s).length && (s.variables.MAP || can(s, 'settings')) ? (['map'] as const) : []),
@@ -284,7 +285,7 @@ function ServerView({ id }: { id: string }) {
           size={compact ? 'sm' : 'md'}
           value={tab}
           onChange={(next) => setParams({ tab: next }, { replace: true })}
-          options={tabs.map((value) => ({ value, label: value === 'addons' ? <AddonsTabLabel kind={s.addons!} total={addons.data?.entries.length} updates={addonUpdates.data?.length ?? s.updates.addons} /> : t(`server.tabs.${value}`), icon: TAB_ICONS[value], count: counts[value] || undefined }))}
+          options={tabs.map((value) => ({ value, label: value === 'addons' ? <AddonsTabLabel kind={s.addons!} managed={managedAddons} total={addons.data?.entries.length} updates={managedAddons ? 0 : addonUpdates.data?.length ?? s.updates.addons} /> : t(`server.tabs.${value}`), icon: TAB_ICONS[value], title: value === 'addons' && managedAddons ? t('addons.lockedTitle') : undefined, count: counts[value] || undefined }))}
         />
         <Tooltip content={compact ? t('console.fullView') : t('console.compactView')}>
           <Button
@@ -329,12 +330,12 @@ function ModpackPending({ server }: { server: Server }) {
   )
 }
 
-function AddonsTabLabel({ kind, total, updates }: { kind: 'mods' | 'plugins'; total?: number; updates: number }) {
+function AddonsTabLabel({ kind, managed, total, updates }: { managed: boolean; kind: 'mods' | 'plugins'; total?: number; updates: number }) {
   const { t } = useTranslation()
   return (
     <>
       {t(`server.tabs.${kind}`)}
-      {total !== undefined ? <span className="font-mono text-[0.6875rem] text-subtle-foreground">{total}</span> : null}
+      {managed || total !== undefined ? <span className="font-mono text-[0.6875rem] text-subtle-foreground">{managed ? t('addons.managedTabLabel') : total}</span> : null}
       {updates ? (
         <Tooltip content={t('server.addonUpdates', { count: updates })}>
           <span className="inline-flex h-[1.125rem] items-center gap-0.5 rounded-full bg-accent-soft px-1.5 font-mono text-[0.6875rem] font-semibold text-accent [&_svg]:!size-[0.6875rem]">

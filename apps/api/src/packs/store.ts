@@ -175,9 +175,7 @@ export async function updateEntry(id: string, entryId: number, patch: { enabled?
 export async function removeEntries(id: string, ids: number[]) {
   loadPack(id)
   if (!ids.length) return
-  const gone = db.select().from(packEntries).where(and(eq(packEntries.packId, id), inArray(packEntries.id, ids))).all()
   db.delete(packEntries).where(and(eq(packEntries.packId, id), inArray(packEntries.id, ids))).run()
-  for (const e of gone) if (e.downloadUrl === null && !entriesOf(id).some((x) => x.sha1 === e.sha1)) await fs.rm(jarFile(id, e.sha1), { force: true })
   bump(id)
 }
 

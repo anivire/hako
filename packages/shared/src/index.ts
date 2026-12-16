@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { PackLoader } from './packs'
 import { parseCron } from './cron'
 
 export type Locale = 'ru' | 'en'

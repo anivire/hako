@@ -1,4 +1,4 @@
-import { RiCheckFill, RiArrowDownSLine, RiArrowRightSLine, RiDeleteBinFill, RiErrorWarningFill, RiExternalLinkLine, RiFileUploadFill, RiMore2Fill, RiPushpinFill, RiSearchFill, RiSortDesc, RiStarFill, RiStackFill, RiArrowLeftRightFill, RiComputerFill, RiServerFill } from '@remixicon/react'
+import { RiCheckFill, RiArrowDownSLine, RiArrowRightSLine, RiDeleteBinFill, RiErrorWarningFill, RiExternalLinkLine, RiFileTextFill, RiFileUploadFill, RiMore2Fill, RiPushpinFill, RiSearchFill, RiSortDesc, RiStarFill, RiStackFill, RiArrowLeftRightFill, RiComputerFill, RiServerFill } from '@remixicon/react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { PACK_TYPES, type Pack, type PackEntry, type PackEntryType, type PackProblem, type PackSide, packOrphans, requiredBy, satisfies } from '@hako/shared'
 import { Badge, Button, Card, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, Input, Segmented, Switch, Tooltip, cn, toast } from '@hako/ui'
@@ -176,7 +176,7 @@ const EntryRow = memo(function EntryRow({ packId, entry, onPack, onSelect, onRem
             <RiMore2Fill />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent>
+        <DropdownMenuContent className="w-64 max-w-[calc(100vw-2rem)]">
           {entry.url ? (
             <DropdownMenuItem asChild>
               <a href={entry.url} target="_blank" rel="noreferrer">
@@ -460,16 +460,21 @@ export const PackContents = memo(function PackContents({ pack, onPack, onSelect,
   }, [pack, t])
   const dependents = useMemo(() => new Map(pack.entries.map((e) => [e.id, requiredBy(pack.entries, e).length])), [pack.entries])
   const groups = useMemo(() => {
-    const order = (list: PackEntry[]) => [...list].sort((a, b) => (sort === 'recent' ? b.createdAt.localeCompare(a.createdAt) : (sort === 'disabled' ? Number(a.enabled) - Number(b.enabled) : 0) || a.name.localeCompare(b.name)))
-    const matches = (e: PackEntry) => (!q || e.name.toLowerCase().includes(q) || e.slug.includes(q)) && (filter === 'all' || e.side === filter)
+    const order = (list: PackEntry[]) => [...list].sort((a, b) => {
+      if (sort === 'recent') return b.createdAt.localeCompare(a.createdAt)
+      if (sort === 'source') return SOURCE_ORDER[a.platform] - SOURCE_ORDER[b.platform] || a.name.localeCompare(b.name)
+      if (sort === 'disabled') return Number(a.enabled) - Number(b.enabled) || a.name.localeCompare(b.name)
+      return a.name.localeCompare(b.name)
+    })
+    const matches = (e: PackEntry) => (!q || e.name.toLowerCase().includes(q) || e.slug.includes(q)) && (filter === 'all' || e.side === filter) && (source === 'all' || e.platform === source)
     return PACK_TYPES.flatMap((type) => {
       const all = pack.entries.filter((e) => e.type === type)
       if (!all.length) return []
       const visible = order(all.filter(matches))
-      const flat = Boolean(q) || filter !== 'all' || type !== 'mod'
+      const flat = Boolean(q) || filter !== 'all' || source !== 'all' || sort === 'source' || type !== 'mod'
       return [{ type, all, nodes: flat ? visible.map((entry) => ({ entry, children: [] as PackEntry[] })) : buildTree(visible).map((n) => ({ ...n, children: order(n.children) })), flat }]
     })
-  }, [pack.entries, q, filter, sort])
+  }, [pack.entries, q, filter, source, sort])
   const isSelected = (e: PackEntry) => selected?.platform === e.platform && selected.id === e.projectId
   const chosen = pack.entries.filter((e) => picked.has(e.id))
   const shown = groups.flatMap((g) => (hidden.has(g.type) ? [] : g.nodes.flatMap((n) => [n.entry, ...n.children])))

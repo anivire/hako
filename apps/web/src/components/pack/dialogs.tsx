@@ -1,7 +1,7 @@
 import { RiDeleteBinFill, RiImageAddFill, RiLinkUnlinkM, RiRefreshLine } from '@remixicon/react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { JobInfo, Pack, PackLoader, PackRetargetChange, Server } from '@hako/shared'
-import { Alert, Badge, Button, Dialog, DialogContent, EmptyState, Field, Input, Select, Skeleton, Spinner, Switch, Textarea, toast } from '@hako/ui'
+import { Alert, Badge, Button, Dialog, DialogContent, EmptyState, Field, Input, Select, Skeleton, Spinner, StatusDot, Switch, Textarea, Tooltip, toast } from '@hako/ui'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -9,18 +9,23 @@ import { ask } from '../../lib/confirm'
 import { api } from '../../lib/api'
 import { resizeIcon } from '../../lib/icon'
 import { errorMessage, keys, useGames } from '../../lib/queries'
-import { runJob } from '../../lib/jobs'
-import { JobProgress, LoaderPicker, MinecraftVersionSelect, PackAvatar, ProjectIcon } from './bits'
+import { ServerAvatar } from '../game-icon'
+import { JobProgress, LoaderPicker, MinecraftVersionSelect, PackAvatar, ProjectIcon, runPackJob } from './bits'
 
 type Open = { open: boolean; onOpenChange: (open: boolean) => void }
 
 export function UpdatesDialog({ pack, onPack, open, onOpenChange }: Open & { pack: Pack; onPack: (pack: Pack) => void }) {
   const { t } = useTranslation()
-  const updates = useQuery({ queryKey: ['pack-updates', pack.id, pack.revision], queryFn: () => api.packUpdates(pack.id), enabled: open })
+  const updates = useQuery({
+    queryKey: ['pack-updates', pack.id, pack.revision],
+    queryFn: () => api.packUpdates(pack.id),
+    enabled: open,
+    retry: false,
+  })
   const [skip, setSkip] = useState<Set<number>>(new Set())
   const [job, setJob] = useState<JobInfo | null>(null)
   const apply = useMutation({
-    mutationFn: (ids: number[]) => runJob<{ pack: Pack; updated: number }>(api.applyPackUpdates(pack.id, ids), setJob),
+    mutationFn: (ids: number[]) => runPackJob<{ pack: Pack; updated: number }>(t('packs.updates.button'), () => api.applyPackUpdates(pack.id, ids), setJob),
     onSuccess: ({ pack: next, updated }) => {
       onPack(next)
       toast.success(t('packs.updates.done', { count: updated }))
@@ -35,7 +40,7 @@ export function UpdatesDialog({ pack, onPack, open, onOpenChange }: Open & { pac
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title={t('packs.updates.title')} description={t('packs.updates.hint')} className="w-[min(92vw,36rem)]">
         <div className="flex flex-col gap-3 px-6 pb-6 pt-2">
-          {updates.isPending ? (
+          {updates.isPending || updates.isFetching ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Spinner />
               {t('packs.updates.checking')}
@@ -51,8 +56,26 @@ export function UpdatesDialog({ pack, onPack, open, onOpenChange }: Open & { pac
                   const e = byId.get(u.entryId)
                   if (!e) return null
                   return (
-                    <label key={u.entryId} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-muted">
+                    <label key={u.entryId} className="flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-muted">
+                      <ProjectIcon src={e.icon} type={e.type} className="mt-0.5 size-8 shrink-0" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-sm font-medium">{e.name}</span>
+                        <span className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono text-xs">
+                          <span title={t('packs.updates.currentVersion')} className="break-all text-muted-foreground">
+                            <span className="sr-only">{t('packs.updates.currentVersion')}{' '}</span>
+                            {e.version}
+                          </span>
+                          <span className="inline-flex min-w-0 items-baseline gap-2 text-accent">
+                            <span aria-hidden="true">&rarr;</span>
+                            <span title={t('packs.updates.proposedVersion')} className="min-w-0 break-all">
+                              <span className="sr-only">{t('packs.updates.proposedVersion')}{' '}</span>
+                              {u.version}
+                            </span>
+                          </span>
+                        </span>
+                      </span>
                       <Switch
+                        className="mt-1 shrink-0"
                         checked={!skip.has(u.entryId)}
                         onCheckedChange={(on) =>
                           setSkip((s) => {
@@ -63,13 +86,6 @@ export function UpdatesDialog({ pack, onPack, open, onOpenChange }: Open & { pac
                           })
                         }
                       />
-                      <ProjectIcon src={e.icon} type={e.type} className="size-7" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">{e.name}</span>
-                        <span className="block truncate font-mono text-xs text-subtle-foreground">
-                          {e.version} → {u.version}
-                        </span>
-                      </span>
                     </label>
                   )
                 })}
@@ -109,7 +125,7 @@ export function RetargetDialog({ pack, onPack, open, onOpenChange }: Open & { pa
     onError: (e) => toast.error(errorMessage(e, t)),
   })
   const run = useMutation({
-    mutationFn: () => runJob<{ pack: Pack }>(api.retargetPack(pack.id, { minecraft, loader, loaderVersion: loaderVersion || null }), setJob),
+    mutationFn: () => runPackJob<{ pack: Pack }>(t('packs.retarget.title'), () => api.retargetPack(pack.id, { minecraft, loader, loaderVersion: loaderVersion || null }), setJob),
     onSuccess: ({ pack: next }) => {
       onPack(next)
       toast.success(t('packs.retarget.done'))
@@ -320,7 +336,17 @@ export function SyncDialog({ serverId, packId, packName, open, onOpenChange, onS
             <EmptyState title={errorMessage(diff.error, t)} />
           ) : (
             <>
-              {empty ? <p className="text-sm text-muted-foreground">{t('packs.sync.upToDate')}</p> : null}
+              {d!.local?.length ? (
+                <div className="flex flex-col gap-2 rounded-lg bg-foreground/[0.04] p-3">
+                  <label className="flex items-center justify-between gap-2 text-sm font-medium">
+                    {t('packs.importLocal', { count: d!.local.length })}
+                    <Switch checked={importLocal} disabled={syncing} onCheckedChange={setImportLocal} />
+                  </label>
+                  <p className="text-xs text-muted-foreground">{t('packs.importLocalHint')}</p>
+                  <p className="max-h-24 overflow-auto break-all font-mono text-xs">{d!.local.join(', ')}</p>
+                </div>
+              ) : null}
+              {empty && !d!.local?.length ? <p className="text-sm text-muted-foreground">{t('packs.sync.upToDate')}</p> : null}
               {groups.map(([key, names, tone]) =>
                 names.length ? (
                   <div key={key} className="flex flex-col gap-1.5">
@@ -337,7 +363,9 @@ export function SyncDialog({ serverId, packId, packName, open, onOpenChange, onS
               {d!.overrides ? <p className="text-[0.8125rem] text-muted-foreground">{t('packs.sync.overrides', { count: d!.overrides })}</p> : null}
               {d!.manual.length ? <Alert variant="warning" title={t('packs.sync.manual')}>{d!.manual.join(', ')}</Alert> : null}
               {sync.isPending ? <JobProgress job={job} /> : null}
-              <Button variant="accent" loading={sync.isPending} onClick={() => sync.mutate()}>
+              <Button variant="accent" loading={syncing} disabled={syncing} onClick={() => {
+                if (!client.isMutating({ mutationKey, exact: true })) sync.mutate()
+              }}>
                 <RiRefreshLine />
                 {t('packs.sync.apply')}
               </Button>

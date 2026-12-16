@@ -14,11 +14,11 @@ function readWidths(key: string, defaults: number[]): number[] {
   return defaults
 }
 
-export function useColumnWidths(key: string, defaults: number[]) {
+export function useColumnWidths(key: string, defaults: number[], minimums: string[] = []) {
   const [widths, setWidths] = useState(() => readWidths(key, defaults))
   return {
     widths,
-    template: widths.map((w, i) => `minmax(0,${w}fr)${i < widths.length - 1 ? ` ${HANDLE}px` : ''}`).join(' '),
+    template: widths.map((w, i) => `minmax(${minimums[i] ?? '0'},${w}fr)${i < widths.length - 1 ? ` ${HANDLE}px` : ''}`).join(' '),
     set: setWidths,
     save: (next: number[]) => {
       setWidths(next)

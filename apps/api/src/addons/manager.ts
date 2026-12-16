@@ -13,7 +13,7 @@ import { gameVersion, modrinth } from './modrinth'
 import { thunderstore } from './thunderstore'
 import type { AddonContext, AddonSource, IdentifiedFile, ManagedSource } from './types'
 import { workshop } from './workshop'
-import { serverOnlyMods } from '../packs/sync'
+import { readManifest, serverOnlyMods } from '../packs/sync'
 import { eq } from 'drizzle-orm'
 import { db } from '../db/client'
 import { packEntries } from '../db/schema'
@@ -104,6 +104,12 @@ async function load(server: ServerRow) {
   const prepared = configured(server)
   const files = await scan(server, [...SCAN_DIRS, ...prepared.flatMap((p) => p.source.dir(p.ctx) ?? [])])
   const known = new Map<string, { source: AddonSource; info: IdentifiedFile; pack?: boolean }>()
+  const manifest = server.packId ? await readManifest(server) : null
+  const placed = new Map<string, { sha1: string; name?: string; side?: AddonEntry['side']; key?: string }>()
+  if (manifest && manifest.packId === server.packId) {
+    for (const file of manifest.overrides ?? []) placed.set(file.path, file)
+    for (const file of manifest.files) placed.set(file.path, file)
+  }
   if (server.packId) {
     for (const e of db.select().from(packEntries).where(eq(packEntries.packId, server.packId)).all()) {
       const source = SOURCES.find((s) => s.id === e.platform)
@@ -121,7 +127,11 @@ async function load(server: ServerRow) {
       }
     }
   }
-  return { prepared: prepared.filter((p) => p.available), files, known }
+  const synced = new Map(files.flatMap((file) => {
+    const item = placed.get(file.enabled ? file.path : file.path.slice(0, -DISABLED.length))
+    return item && item.sha1 === file.sha1 ? [[file.path, item] as const] : []
+  }))
+  return { prepared: prepared.filter((p) => p.available), files, known, synced }
 }
 
 export async function addonTarget(server: ServerRow): Promise<{ loader: string; minecraft: string } | null> {
@@ -171,7 +181,7 @@ export async function addonsOverview(server: ServerRow): Promise<AddonsOverview>
     pack: packable(server),
     shared: server.variables.PACK_SHARE && pack ? packStats(pack.files) : null,
     loader: first?.ctx.params.loader ?? null,
-    gameVersion: first?.ctx.params.gameVersion ?? null,
+    gameVersion: first ? await gameVersion(first.ctx).catch(() => first.ctx.params.gameVersion ?? null) : null,
   }
 }
 
@@ -243,12 +253,12 @@ async function withSides(server: ServerRow, pack: PackContents, files: ScannedFi
   const present = new Set(files.map((f) => f.sha1))
   const installed = files.some((f) => !f.path.startsWith(`${CLIENT_DIR}/`))
   const extra = mods.filter((f) => !present.has(f.sha1))
-  const known = new Map<string, IdentifiedFile>()
-  for (const p of configured(server)) for (const [hash, info] of await p.source.identify(extra.map((f) => f.sha1)).catch(() => new Map<string, IdentifiedFile>())) if (!known.has(hash)) known.set(hash, info)
+  const known = new Map<string, IdentifiedFile & { source: string }>()
+  for (const p of configured(server)) for (const [hash, info] of await p.source.identify(extra.map((f) => f.sha1)).catch(() => new Map<string, IdentifiedFile>())) if (!known.has(hash)) known.set(hash, { ...info, source: p.source.id })
   return extra.map((f) => {
     const info = known.get(f.sha1)
     const fileName = f.path.slice(f.path.lastIndexOf('/') + 1)
-    return { path: f.path, fileName, size: f.size ?? 0, enabled: true, source: null, projectId: info?.projectId ?? null, versionId: info?.versionId ?? null, name: info?.name ?? fileName.replace(/\.jar$/i, ''), version: info?.version ?? null, icon: info?.icon ?? null, url: info?.url ?? null, side: f.client === false ? 'server' : f.server === false || installed ? 'client' : 'both' }
+    return { path: f.path, fileName, size: f.size ?? 0, enabled: true, source: info?.source ?? null, projectId: info?.projectId ?? null, versionId: info?.versionId ?? null, name: info?.name ?? fileName.replace(/\.jar$/i, ''), version: info?.version ?? null, icon: info?.icon ?? null, url: info?.url ?? null, side: f.client === false ? 'server' : f.server === false || installed ? 'client' : 'both' }
   })
 }
 
@@ -261,12 +271,13 @@ export async function addonSource(server: ServerRow, id: string): Promise<{ sour
 }
 
 export async function addonUpdates(server: ServerRow): Promise<AddonUpdate[]> {
+  if (server.packId) return []
   const m = managed(server)
   if (m) return m.source.checkUpdates(server, m.ctx)
   const { prepared, files, known } = await load(server)
   const out: AddonUpdate[] = []
   for (const p of prepared) {
-    const mine = files.filter((f) => known.get(f.sha1)?.source === p.source && !known.get(f.sha1)?.pack)
+    const mine = files.filter((f) => known.get(f.sha1)?.source === p.source)
     const latest = await p.source.latest(p.ctx, mine.map((f) => f.sha1))
     for (const f of mine) {
       const next = latest.get(f.sha1)
@@ -288,23 +299,28 @@ async function writeAddon(server: ServerRow, source: AddonSource, ctx: AddonCont
 }
 
 export async function installAddon(server: ServerRow, sourceId: string, projectId: string, versionId?: string): Promise<string[]> {
-  if (linked(server)) badRequest('MODPACK_LINKED')
+  if (server.packId || linked(server)) badRequest('MODPACK_LINKED')
   const m = managed(server)
   if (m) return m.source.id === sourceId ? m.source.install(server, m.ctx, projectId) : badRequest('ADDONS_UNSUPPORTED')
   const { prepared, files, known } = await load(server)
   const p = prepared.find((x) => x.source.id === sourceId)
   if (!p) badRequest('ADDONS_UNSUPPORTED')
-  const present = new Set(files.map((f) => known.get(f.sha1)?.info.projectId).filter(Boolean))
+  const present = new Set(files.flatMap((f) => {
+    const match = known.get(f.sha1)
+    return match?.source === p.source ? [match.info.projectId] : []
+  }))
   const installed: string[] = []
   const queue: { projectId: string; versionId?: string }[] = [{ projectId, versionId }]
   while (queue.length) {
     const next = queue.shift()!
     if (next.projectId !== projectId && present.has(next.projectId)) continue
-    for (const f of files.filter((x) => known.get(x.sha1)?.info.projectId === next.projectId)) {
-      await fs.rm(await resolveInside(server.id, f.path, false), { force: true })
-    }
     try {
-      const { resolved } = await writeAddon(server, p.source, p.ctx, next.projectId, next.versionId)
+      const { resolved, path: written } = await writeAddon(server, p.source, p.ctx, next.projectId, next.versionId)
+      for (const file of files) {
+        const match = known.get(file.sha1)
+        if (match?.source !== p.source || match.info.projectId !== next.projectId || file.path === written) continue
+        await fs.rm(await resolveInside(server.id, file.path, false), { force: true })
+      }
       present.add(next.projectId)
       installed.push(resolved.name)
       for (const dep of resolved.dependencies) if (!present.has(dep)) queue.push({ projectId: dep })
@@ -317,7 +333,7 @@ export async function installAddon(server: ServerRow, sourceId: string, projectI
 }
 
 export async function updateAddons(server: ServerRow, paths: string[]): Promise<number> {
-  if (linked(server)) badRequest('MODPACK_LINKED')
+  if (server.packId || linked(server)) badRequest('MODPACK_LINKED')
   const m = managed(server)
   if (m) return m.source.update(server, m.ctx, paths)
   const updates = new Map((await addonUpdates(server)).map((u) => [u.path, u]))
@@ -344,7 +360,7 @@ function addonPath(relative: string) {
 }
 
 export async function setAddonEnabled(server: ServerRow, relative: string, enabled: boolean) {
-  if (linked(server)) badRequest('MODPACK_LINKED')
+  if (server.packId || linked(server)) badRequest('MODPACK_LINKED')
   const m = managed(server)
   if (m) return m.source.setEnabled(server, m.ctx, relative, enabled)
   const current = addonPath(relative)
@@ -355,7 +371,7 @@ export async function setAddonEnabled(server: ServerRow, relative: string, enabl
 }
 
 export async function removeAddon(server: ServerRow, relative: string) {
-  if (linked(server)) badRequest('MODPACK_LINKED')
+  if (server.packId || linked(server)) badRequest('MODPACK_LINKED')
   const m = managed(server)
   if (m) return m.source.remove(server, m.ctx, relative)
   await fs.rm(await resolveInside(server.id, addonPath(relative), false), { force: true })

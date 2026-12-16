@@ -114,5 +114,6 @@ export async function importServer(server: ServerRow, user: UserRow, target: { l
     if (e.isDirectory()) await copyInto(from, to)
     else if (e.isFile()) await fs.copyFile(from, to)
   }
+  bump(id)
   return id
 }

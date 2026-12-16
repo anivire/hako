@@ -229,18 +229,7 @@ export const PackSearch = memo(function PackSearch({ pack, onPack, onSelect, sel
             return { value: x, label: <span className="sr-only whitespace-nowrap @md:not-sr-only">{t(`packs.types.${x}`)}</span>, title: t(`packs.types.${x}`), icon: <Icon className="size-3.5" /> }
           })}
           className="flex w-full [&>*]:flex-auto [&>span>button]:w-full"
-        />
-        <div className="flex items-center gap-2">
-          {PACK_PLATFORMS.map((p) => (
-            <Tooltip key={p} content={t(`packs.platforms.${p}`)}>
-              <button type="button" aria-pressed={platforms.includes(p)} aria-label={t(`packs.platforms.${p}`)} onClick={() => togglePlatform(p)} className={cn('grid size-8 shrink-0 cursor-pointer place-items-center rounded-md transition-colors', platforms.includes(p) ? 'bg-field' : 'hover:bg-muted')}>
-                <PlatformMark id={p} className={cn('size-4', !platforms.includes(p) && 'grayscale opacity-40')} />
-              </button>
-            </Tooltip>
-          ))}
-          <Select size="sm" value={sort} onValueChange={(v) => setSort(v as PackSort)} prefix={t('packs.search.sort')} options={PACK_SORTS.map((s) => ({ value: s, label: t(`packs.search.sorts.${s}`) }))} className="min-w-0 flex-1" />
-          <Select size="sm" value={category} onValueChange={setCategory} placeholder={t('packs.search.category')} options={[{ value: '', label: t('packs.search.anyCategory') }, ...(cats.data ?? []).map((c) => ({ value: c.id, label: c.label.charAt(0).toUpperCase() + c.label.slice(1) }))]} className="min-w-0 flex-1" />
-        </div>
+        /> : null}
       </div>
       {search.isPending ? (
         <ResultsSkeleton />

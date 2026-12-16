@@ -33,7 +33,7 @@ import { proxyMap, setMap, setMapShare, sharedServer } from '../services/map'
 import { packResponse, packServer, setPackShare } from '../services/pack'
 import { fileRoutes } from './files'
 import { proxyIcon } from '../lib/icon'
-import { packDiff, syncPack } from '../packs/sync'
+import { importLocalFiles, linkPack, packBusy, packDiff } from '../packs/sync'
 import { type Progress, startJob } from '../lib/jobs'
 import { actor } from '../packs/history'
 import { importServer } from '../packs/import'
@@ -327,12 +327,13 @@ export const serverRoutes = new Hono<ServerEnv>()
   })
   .get('/:id/pack/diff', async (c) => c.json(await packDiff(c.get('server'), c.req.query('pack') || c.get('server').packId || '')))
   .post('/:id/pack/sync', async (c) => {
-    const { packId } = await parseBody(c, z.object({ packId: z.string().min(1).max(32) }))
+    const { packId, importLocal } = await parseBody(c, packSyncSchema)
     const server = c.get('server')
     const access = c.get('access')
     loadPack(packId)
     return c.json(
       packJob(c, server, async (progress) => {
+        if (importLocal) await importLocalFiles(server, packId)
         const { row, skipped } = await linkPack(server, packId, progress)
         return { server: toServer(row, access), skipped }
       }),

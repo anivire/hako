@@ -56,6 +56,10 @@ export function useServerSocket(id: string): ServerSocket {
           client.setQueryData<Server>(keys.server(id), (s) => (s ? { ...s, status: message.status, startedAt: message.startedAt } : s))
           if (previous && previous !== message.status) {
             client.invalidateQueries({ queryKey: keys.servers, exact: true })
+            if (previous === 'starting') {
+              client.invalidateQueries({ queryKey: keys.server(id), exact: true })
+              client.invalidateQueries({ queryKey: keys.packs })
+            }
             client.invalidateQueries({ queryKey: ['files', id] })
             client.invalidateQueries({ queryKey: ['file', id] })
             client.invalidateQueries({ queryKey: keys.addons(id) })

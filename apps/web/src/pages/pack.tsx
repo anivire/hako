@@ -45,7 +45,7 @@ function Header({ pack, onDialog, onPack }: { pack: Pack; onDialog: (dialog: Dia
             </div>
           </div>
         </div>
-        <Actions pack={pack} onDialog={onDialog} />
+        <Actions pack={pack} onDialog={onDialog} onPack={onPack} />
       </div>
       {pack.description ? <p className="max-w-2xl text-sm text-muted-foreground">{pack.description}</p> : null}
     </div>
@@ -96,14 +96,16 @@ function Actions({ pack, onDialog, onPack }: { pack: Pack; onDialog: (dialog: Di
         {t('packs.tabs.files')}
       </Button>
       <Button onClick={() => onDialog('updates')}>
-        <RiArrowUpCircleFill />
+        <RiRefreshLine />
         {t('packs.updates.button')}
       </Button>
-      <Button onClick={() => onDialog('servers')}>
-        <RiServerFill />
-        {t('packs.servers.button', { count: pack.servers.length })}
-        {outdated ? <StatusDot tone="warning" /> : null}
-      </Button>
+      <Tooltip content={status}>
+        <Button onClick={() => onDialog('servers')} aria-label={`${t('packs.history.sync')} · ${status}`}>
+          <RiRefreshLine />
+          {t('packs.history.sync')}
+          <Badge variant={!pack.servers.length ? 'neutral' : pending ? 'warning' : 'success'} size="sm">{pending}</Badge>
+        </Button>
+      </Tooltip>
       <ExportButton pack={pack} />
       <Tooltip content={t('packs.history.title')}>
         <Button variant="ghost" size="icon" aria-label={t('packs.history.title')} onClick={() => onDialog('history')}>
@@ -139,7 +141,7 @@ function Overrides({ pack }: { pack: Pack }) {
           </li>
         </ul>
       </Alert>
-      <ServerFiles server={scope} sftp={false} />
+      <ServerFiles server={scope} sftp={false} uploadWhileEditing />
       <UploadManager server={scope} />
     </div>
   )
@@ -151,11 +153,13 @@ export function PackPage() {
   const client = useQueryClient()
   const [selected, setSelectedNow] = useState<Selection | null>(null)
   const setSelected = useCallback((next: Selection | null) => startTransition(() => setSelectedNow(next)), [])
-  const [dialog, setDialog] = useState<Dialogs>(null)
+  const location = useLocation()
+  const [dialog, setDialog] = useState<Dialogs>(() => location.state?.openFiles ? 'files' : null)
   const pack = useQuery({ queryKey: keys.pack(id), queryFn: () => api.pack(id) })
   const onPack = useCallback(
     (next: Pack) => {
       client.setQueryData(keys.pack(id), next)
+      void client.invalidateQueries({ queryKey: keys.servers })
       void client.invalidateQueries({ queryKey: keys.packs, exact: true })
     },
     [client, id],
@@ -165,7 +169,6 @@ export function PackPage() {
       <Page className="lg:pb-4">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <Skeleton className="size-9 rounded-lg" />
             <Skeleton className="size-[72px] rounded-[22%]" />
             <div className="flex flex-col gap-2">
               <Skeleton className="h-7 w-48" />
@@ -202,7 +205,7 @@ export function PackPage() {
   const close = (open: boolean) => !open && setDialog(null)
   return (
     <Page className="lg:pb-4">
-      <Header pack={p} onDialog={setDialog} />
+      <Header pack={p} onDialog={setDialog} onPack={onPack} />
       <Builder pack={p} onPack={onPack} selected={selected} setSelected={setSelected} />
       <Dialog open={dialog === 'problems'} onOpenChange={close}>
         <DialogContent title={t('packs.tabs.problems')} className={DRAWER}>

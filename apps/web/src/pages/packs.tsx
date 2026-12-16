@@ -20,17 +20,17 @@ function CreatePack({ open, onOpenChange }: { open: boolean; onOpenChange: (open
   const [minecraft, setMinecraft] = useState('')
   const [loader, setLoader] = useState<PackLoader>('fabric')
   const create = useMutation({
-    mutationFn: () => api.createPack({ name: name.trim(), minecraft, loader }),
-    onSuccess: (pack) => {
+    mutationFn: (_openFiles: boolean) => api.createPack({ name: name.trim(), minecraft, loader }),
+    onSuccess: (pack, openFiles) => {
       client.setQueryData(keys.pack(pack.id), pack)
       void client.invalidateQueries({ queryKey: keys.packs, exact: true })
-      navigate(`/packs/${pack.id}`)
+      navigate(`/packs/${pack.id}${openFiles ? '?path=overrides' : ''}`, { state: { openFiles } })
     },
     onError: (e) => toast.error(errorMessage(e, t)),
   })
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (name.trim() && minecraft) create.mutate()
+    if (name.trim() && minecraft && !create.isPending) create.mutate(false)
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -45,9 +45,14 @@ function CreatePack({ open, onOpenChange }: { open: boolean; onOpenChange: (open
           <Field label={t('packs.loader')}>
             <LoaderPicker value={loader} onChange={setLoader} />
           </Field>
-          <Button type="submit" variant="accent" loading={create.isPending} disabled={!name.trim() || !minecraft}>
-            {t('packs.create')}
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" disabled={!name.trim() || !minecraft || create.isPending} loading={create.isPending && create.variables} onClick={() => create.mutate(true)}>
+              {t('packs.createAndOpenFiles')}
+            </Button>
+            <Button type="submit" variant="accent" loading={create.isPending && !create.variables} disabled={!name.trim() || !minecraft || create.isPending}>
+              {t('packs.create')}
+            </Button>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

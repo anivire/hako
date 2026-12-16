@@ -35,7 +35,7 @@ const DRAG_TYPE = 'application/x-hako-path'
 const SEARCH_LIMIT = 200
 const ARCHIVE = /\.(zip|tar|tar\.gz|tgz)$/i
 
-function FileEditor({ server, path, onClose }: { server: Scope; path: string; onClose: () => void }) {
+function FileEditor({ server, path, onClose, upload }: { server: Scope; path: string; onClose: () => void; upload?: React.ReactNode }) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const file = useQuery({ queryKey: keys.file(server.id, path), queryFn: () => api.readFile(server.id, path), gcTime: 0 })
@@ -71,6 +71,7 @@ function FileEditor({ server, path, onClose }: { server: Scope; path: string; on
           {dirty ? <span className="ml-2 inline-block size-2 rounded-full bg-warning align-middle" aria-label={t('files.unsaved')} /> : null}
         </span>
         <Badge>{languageOf(path).name}</Badge>
+        {upload}
         <Tooltip content={t('files.download')}>
           <Button asChild variant="ghost" size="icon-sm">
             <a href={api.downloadUrl(server.id, path)} download aria-label={t('files.download')}>
@@ -164,7 +165,7 @@ export function UploadManager({ server }: { server: Scope }) {
   )
 }
 
-export function ServerFiles({ server, sftp = true }: { server: Scope; sftp?: boolean }) {
+export function ServerFiles({ server, sftp = true, uploadWhileEditing = false }: { server: Scope; sftp?: boolean; uploadWhileEditing?: boolean }) {
   const { t, i18n } = useTranslation()
   const client = useQueryClient()
   const [params, setParams] = useSearchParams()
@@ -253,7 +254,29 @@ export function ServerFiles({ server, sftp = true }: { server: Scope; sftp?: boo
     onDrop: (e: DragEvent) => void dropInto(e, target),
   })
 
-  if (editing) return <FileEditor key={editing} server={server} path={editing} onClose={() => edit(null)} />
+  const uploadFiles = (
+    <>
+      <Button size="sm" onClick={() => upload.current?.click()}>
+        <RiUploadFill />
+        {t('files.upload')}
+      </Button>
+      <input
+        ref={upload}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          const list = [...(e.target.files ?? [])]
+          e.target.value = ''
+          const target = editing ? parentPath(editing) : dir
+          const allowed = list.filter((file) => joinPath(target, file.name) !== editing)
+          if (allowed.length !== list.length) toast.error(t('files.uploadOpenFile'))
+          send(target, allowed.map((file) => ({ file, path: file.name })))
+        }}
+      />
+    </>
+  )
+  if (editing) return <FileEditor key={editing} server={server} path={editing} onClose={() => edit(null)} upload={uploadWhileEditing ? uploadFiles : undefined} />
 
   const crumbs = dir ? dir.split('/') : []
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' })
@@ -301,21 +324,7 @@ export function ServerFiles({ server, sftp = true }: { server: Scope; sftp?: boo
           <RiFolderAddFill />
           {t('files.newFolder')}
         </Button>
-        <Button size="sm" onClick={() => upload.current?.click()}>
-          <RiUploadFill />
-          {t('files.upload')}
-        </Button>
-        <input
-          ref={upload}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => {
-            const list = [...(e.target.files ?? [])]
-            e.target.value = ''
-            send(dir, list.map((file) => ({ file, path: file.name })))
-          }}
-        />
+        {uploadFiles}
       </div>
       <Dialog open={folder !== null} onOpenChange={(open) => !open && setFolder(null)}>
         <DialogContent title={t('files.createFolder')} className="w-[min(92vw,26rem)]">

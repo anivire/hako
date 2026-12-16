@@ -1,13 +1,14 @@
 import { RiDatabase2Fill, RiImage2Fill, RiPuzzle2Fill, RiStackFill, RiSunFill } from '@remixicon/react'
 import { type JobInfo, PACK_LOADERS, type PackEntryType, type PackLoader, type PackSide } from '@hako/shared'
 import { useQuery } from '@tanstack/react-query'
-import { Badge, Progress, Segmented, Select, Switch, cn } from '@hako/ui'
+import { Badge, Progress, Segmented, Select, Switch, cn, toast } from '@hako/ui'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { type ComponentType, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../lib/api'
 import { useText } from '../../lib/i18n'
+import { runJob } from '../../lib/jobs'
 import { useGames } from '../../lib/queries'
 import { GameIcon } from '../game-icon'
 
@@ -136,4 +137,17 @@ export function JobProgress({ job }: { job: JobInfo | null }) {
       <Progress value={share} />
     </div>
   )
+}
+
+export async function runPackJob<T>(title: string, start: () => Promise<{ jobId: string }>, onProgress: (job: JobInfo | null) => void) {
+  onProgress(null)
+  const id = toast.loading(title, { description: <JobProgress job={null} />, dismissible: false })
+  try {
+    return await runJob<T>(start(), (job) => {
+      onProgress(job)
+      toast.loading(title, { id, description: <JobProgress job={job} />, dismissible: false })
+    })
+  } finally {
+    toast.dismiss(id)
+  }
 }

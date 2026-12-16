@@ -58,7 +58,7 @@ export async function exportMrpack(pack: PackRow): Promise<Uint8Array> {
   for (const dir of OVERRIDE_DIRS) await addTree(zip, path.join(packTree(pack.id), dir), `${dir}/`)
   for (const e of entries.filter((x) => x.enabled && !x.downloadUrl && x.sha1)) {
     const data = await fs.readFile(jarFile(pack.id, e.sha1)).catch(() => null)
-    if (data) zip[`${env(e).server === 'unsupported' ? 'client-overrides' : 'overrides'}/${folder(e)}/${e.fileName}`] = data
+    if (data) zip[`${e.side === 'server' ? 'server-overrides' : env(e).server === 'unsupported' ? 'client-overrides' : 'overrides'}/${folder(e)}/${e.fileName}`] = data
   }
   // shortcut: the archive is built in memory, fine while overrides are configs and a few manual jars, stream it if packs carry big files
   return zipSync(zip)
