@@ -14,6 +14,9 @@ import { thunderstore } from './thunderstore'
 import type { AddonContext, AddonSource, IdentifiedFile, ManagedSource } from './types'
 import { workshop } from './workshop'
 import { serverOnlyMods } from '../packs/sync'
+import { eq } from 'drizzle-orm'
+import { db } from '../db/client'
+import { packEntries } from '../db/schema'
 
 const SOURCES: AddonSource[] = [modrinth, curseforge]
 const MANAGED: ManagedSource[] = [thunderstore, workshop]
@@ -100,7 +103,13 @@ async function scan(server: ServerRow, dirs: string[]): Promise<ScannedFile[]> {
 async function load(server: ServerRow) {
   const prepared = configured(server)
   const files = await scan(server, [...SCAN_DIRS, ...prepared.flatMap((p) => p.source.dir(p.ctx) ?? [])])
-  const known = new Map<string, { source: AddonSource; info: IdentifiedFile }>()
+  const known = new Map<string, { source: AddonSource; info: IdentifiedFile; pack?: boolean }>()
+  if (server.packId) {
+    for (const e of db.select().from(packEntries).where(eq(packEntries.packId, server.packId)).all()) {
+      const source = SOURCES.find((s) => s.id === e.platform)
+      if (source) known.set(e.sha1, { source, pack: true, info: { projectId: e.projectId, versionId: e.versionId, version: e.version, name: e.name, icon: e.icon, url: e.url, loaders: e.loaders, gameVersions: e.gameVersions } })
+    }
+  }
   for (const p of prepared) {
     const found = await p.source.identify(files.map((f) => f.sha1)).catch(() => new Map<string, IdentifiedFile>())
     for (const [hash, info] of found) if (!known.has(hash)) known.set(hash, { source: p.source, info })
@@ -252,7 +261,7 @@ export async function addonUpdates(server: ServerRow): Promise<AddonUpdate[]> {
   const { prepared, files, known } = await load(server)
   const out: AddonUpdate[] = []
   for (const p of prepared) {
-    const mine = files.filter((f) => known.get(f.sha1)?.source === p.source)
+    const mine = files.filter((f) => known.get(f.sha1)?.source === p.source && !known.get(f.sha1)?.pack)
     const latest = await p.source.latest(p.ctx, mine.map((f) => f.sha1))
     for (const f of mine) {
       const next = latest.get(f.sha1)
