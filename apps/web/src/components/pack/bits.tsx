@@ -86,7 +86,7 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 })
 
 const PROSE =
-  'min-w-0 break-words text-sm leading-relaxed text-foreground [&_a]:text-accent [&_a:hover]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded [&_code]:bg-field [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.8125rem] [&_h1]:mb-2 [&_h1]:mt-4 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mb-1.5 [&_h3]:mt-3 [&_h3]:font-semibold [&_hr]:my-4 [&_hr]:border-border [&_img]:inline-block [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-md [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-field [&_pre]:p-3 [&_table]:my-3 [&_table]:block [&_table]:w-fit [&_table]:max-w-full [&_table]:border-collapse [&_table]:overflow-x-auto [&_[align=center]_table]:mx-auto [&_td]:border [&_td]:border-border [&_td]:px-3 [&_td]:py-1.5 [&_th]:border [&_th]:border-border [&_th]:bg-field [&_th]:px-3 [&_th]:py-1.5 [&_th]:font-semibold [&_kbd]:inline-block [&_kbd]:rounded-md [&_kbd]:bg-field [&_kbd]:px-1.5 [&_kbd]:py-0.5 [&_kbd]:font-mono [&_kbd]:text-xs [&_kbd]:shadow-[inset_0_-1px_0_var(--color-border)] [&_sub]:text-xs [&_ul]:list-disc [&_ul]:pl-5 [&_iframe]:hidden'
+  'min-w-0 break-words text-sm leading-relaxed text-foreground [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_a]:text-accent [&_a:hover]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded [&_code]:bg-field [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.8125rem] [&_h1]:mb-2 [&_h1]:mt-4 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mb-1.5 [&_h3]:mt-3 [&_h3]:font-semibold [&_hr]:my-4 [&_hr]:border-border [&_img]:inline-block [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-md [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-field [&_pre]:p-3 [&_table]:my-3 [&_table]:block [&_table]:w-fit [&_table]:max-w-full [&_table]:border-collapse [&_table]:overflow-x-auto [&_[align=center]_table]:mx-auto [&_td]:border [&_td]:border-border [&_td]:px-3 [&_td]:py-1.5 [&_th]:border [&_th]:border-border [&_th]:bg-field [&_th]:px-3 [&_th]:py-1.5 [&_th]:font-semibold [&_kbd]:inline-block [&_kbd]:rounded-md [&_kbd]:bg-field [&_kbd]:px-1.5 [&_kbd]:py-0.5 [&_kbd]:font-mono [&_kbd]:text-xs [&_kbd]:shadow-[inset_0_-1px_0_var(--color-border)] [&_sub]:text-xs [&_ul]:list-disc [&_ul]:pl-5 [&_iframe]:hidden'
 
 export function RichText({ source, format, className }: { source: string; format: 'markdown' | 'html'; className?: string }) {
   const html = useMemo(() => DOMPurify.sanitize(format === 'markdown' ? (marked.parse(source, { async: false, gfm: true, breaks: false }) as string) : source), [source, format])
@@ -122,7 +122,7 @@ export function LoaderPicker({ value, onChange }: { value: PackLoader; onChange:
 
 export function JobProgress({ job }: { job: JobInfo | null }) {
   const { t } = useTranslation()
-  const share = job?.total ? Math.round((job.done / job.total) * 100) : 0
+  const share = job?.total ? job.done / job.total : 0
   return (
     <div className="flex flex-col gap-1.5" role="status">
       <div className="flex items-center justify-between gap-2 text-[0.8125rem] text-muted-foreground">
