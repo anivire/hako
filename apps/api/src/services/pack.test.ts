@@ -101,3 +101,10 @@ test('server icon becomes the prism instance icon', async () => {
   const cfg = instanceFiles('x', 'https://h/pack.toml', '1.21.1', { uid: 'net.neoforged', intermediary: false }, '21.1.1', 'hako-abc')['instance.cfg']!
   assert.match(cfg, /^name=x\niconKey=hako-abc\nOverrideCommands=true$/m)
 })
+
+test('pack stats count files by kind', async () => {
+  const { packStats } = await import('../addons/manager')
+  const f = (p: string, size?: number) => ({ path: p, sha1: 'x', size })
+  const stats = packStats([f('mods/a.jar', 10), f('mods/b.jar', 5), f('mods/readme.txt'), f('resourcepacks/x.zip', 3), f('shaderpacks/s.zip'), f('config/a.toml'), f('options.txt'), f('servers.dat'), f('kubejs/x.js')])
+  assert.deepEqual(stats, { mods: 2, resourcepacks: 1, shaderpacks: 1, configs: 3, other: 2, size: 18 })
+})

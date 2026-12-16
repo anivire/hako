@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { AddonEntry, AddonSourceInfo, AddonUpdate, AddonsOverview, ModpackStatus } from '@hako/shared'
+import type { AddonEntry, AddonSourceInfo, AddonUpdate, AddonsOverview, ModpackStatus, PackStats } from '@hako/shared'
 import { interpolate, serverGame } from '../games/registry'
 import { badRequest, fetchJson, notFound } from '../lib/http'
 import type { ServerRow } from '../runtime/instances'
@@ -116,7 +116,7 @@ async function load(server: ServerRow) {
 
 export async function addonsOverview(server: ServerRow): Promise<AddonsOverview> {
   const m = managed(server)
-  if (m) return { sources: [{ id: m.source.id, name: m.source.name, versions: false, updates: m.source.updatable }], entries: await m.source.list(server, m.ctx), modpack: false, pack: false, loader: null, gameVersion: null }
+  if (m) return { sources: [{ id: m.source.id, name: m.source.name, versions: false, updates: m.source.updatable }], entries: await m.source.list(server, m.ctx), modpack: false, pack: false, shared: null, loader: null, gameVersion: null }
   const { prepared, files, known } = await load(server)
   const entries: AddonEntry[] = files.map((f) => {
     const k = known.get(f.sha1)
@@ -135,7 +135,8 @@ export async function addonsOverview(server: ServerRow): Promise<AddonsOverview>
       addedAt: new Date(f.mtime).toISOString(),
     }
   })
-  if ((server.variables.PACK_SHARE || linked(server)) && packable(server)) entries.push(...(await withSides(server, files, entries)))
+  const pack = (server.variables.PACK_SHARE || linked(server)) && packable(server) ? await packFiles(server).catch(() => null) : null
+  if (pack) entries.push(...(await withSides(server, pack, files, entries)))
   const first = prepared[0]
   return {
     sources: [
@@ -148,6 +149,7 @@ export async function addonsOverview(server: ServerRow): Promise<AddonsOverview>
     entries,
     modpack: linked(server),
     pack: packable(server),
+    shared: server.variables.PACK_SHARE && pack ? packStats(pack.files) : null,
     loader: first?.ctx.params.loader ?? null,
     gameVersion: first?.ctx.params.gameVersion ?? null,
   }
@@ -196,9 +198,22 @@ export async function packFiles(server: ServerRow): Promise<PackContents> {
   return { ...base, files: [...out.values()].sort((a, b) => a.path.localeCompare(b.path)) }
 }
 
-async function withSides(server: ServerRow, files: ScannedFile[], entries: AddonEntry[]): Promise<AddonEntry[]> {
-  const pack = await packFiles(server).catch(() => null)
-  if (!pack) return []
+const CONFIG_DIRS = ['config/', 'defaultconfigs/']
+
+export function packStats(files: PackFile[]): PackStats {
+  const stats: PackStats = { mods: 0, resourcepacks: 0, shaderpacks: 0, configs: 0, other: 0, size: 0 }
+  for (const f of files) {
+    stats.size += f.size ?? 0
+    if (f.path.startsWith('mods/') && f.path.endsWith('.jar')) stats.mods++
+    else if (f.path.startsWith('resourcepacks/')) stats.resourcepacks++
+    else if (f.path.startsWith('shaderpacks/')) stats.shaderpacks++
+    else if (CONFIG_DIRS.some((d) => f.path.startsWith(d)) || !f.path.includes('/')) stats.configs++
+    else stats.other++
+  }
+  return stats
+}
+
+async function withSides(server: ServerRow, pack: PackContents, files: ScannedFile[], entries: AddonEntry[]): Promise<AddonEntry[]> {
   const isMod = (f: PackFile) => f.path.startsWith('mods/') && f.path.endsWith('.jar')
   const forPlayers = new Set(pack.files.filter(isMod).map((f) => f.sha1))
   const mods = pack.files.filter(isMod)

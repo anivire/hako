@@ -425,8 +425,18 @@ export interface AddonsOverview {
   entries: AddonEntry[]
   modpack: boolean
   pack: boolean
+  shared: PackStats | null
   loader: string | null
   gameVersion: string | null
+}
+
+export interface PackStats {
+  mods: number
+  resourcepacks: number
+  shaderpacks: number
+  configs: number
+  other: number
+  size: number
 }
 
 export interface AddonUpdate {

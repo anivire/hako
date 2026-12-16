@@ -1,6 +1,6 @@
 import { RiCheckFill, RiCheckboxCircleFill, RiCloseFill, RiErrorWarningFill, RiArrowUpCircleFill, RiExternalLinkLine, RiSortDesc, RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightSLine, RiDeleteBinFill, RiLinkUnlinkM, RiDownloadFill, RiExternalLinkFill, RiFileCopyFill, RiPuzzle2Fill, RiRefreshLine, RiRefreshFill, RiSearchFill, RiUploadCloud2Fill } from '@remixicon/react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AddonEntry, AddonProject, AddonSourceInfo, AddonUpdate, AddonsOverview, GameTemplate, Server } from '@hako/shared'
+import type { AddonEntry, AddonProject, AddonSourceInfo, AddonUpdate, AddonsOverview, GameTemplate, PackStats, Server } from '@hako/shared'
 import { Alert, Badge, Button, Card, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, EmptyState, Input, Progress, Segmented, Select, Skeleton, Spinner, Switch, Tooltip, cn, toast } from '@hako/ui'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -541,16 +541,20 @@ function ModpackLock({ server }: { server: Server }) {
   )
 }
 
-function PackSync({ server, modpack }: { server: Server; modpack: boolean }) {
+function PackSync({ server, modpack, stats }: { server: Server; modpack: boolean; stats: PackStats | null }) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const token = server.variables.PACK_SHARE || ''
   const link = `${window.location.origin}/api/share/pack/${token}/${encodeURIComponent(server.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'instance')}.zip`
   const share = useMutation({
     mutationFn: (on: boolean) => api.setPackShare(server.id, on),
-    onSuccess: (next) => client.setQueryData(keys.server(server.id), next),
+    onSuccess: (next) => {
+      client.setQueryData(keys.server(server.id), next)
+      client.invalidateQueries({ queryKey: keys.addons(server.id) })
+    },
     onError: (e) => toast.error(errorMessage(e, t)),
   })
+  const counts = stats ? (['mods', 'resourcepacks', 'shaderpacks', 'configs', 'other'] as const).filter((k) => stats[k] > 0) : []
   return (
     <Card className="flex flex-col gap-3 px-4 py-3">
       <div className="flex items-center gap-3">
@@ -565,6 +569,17 @@ function PackSync({ server, modpack }: { server: Server; modpack: boolean }) {
       </div>
       {token ? (
         <>
+          {stats ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {counts.map((k) => (
+                <Badge key={k} variant="neutral">
+                  {t(`addons.packStats.${k}`, { count: stats[k] })}
+                </Badge>
+              ))}
+              {counts.length === 0 ? <Badge variant="neutral">{t('addons.packStats.empty')}</Badge> : null}
+              {stats.size > 0 ? <span className="text-xs text-muted-foreground">{formatBytes(stats.size)}</span> : null}
+            </div>
+          ) : null}
           <ol className="flex flex-col gap-2">
             {[t('addons.packStep1'), t('addons.packStep2'), t('addons.packStep3')].map((step, i) => (
               <li key={i} className="flex items-start gap-2.5 text-[0.8125rem]">
@@ -658,7 +673,7 @@ export function ServerAddons({ server, game }: { server: Server; game: GameTempl
         ) : null}
       </div>
       {data.modpack ? <ModpackLock server={server} /> : null}
-      {data.pack ? <PackSync server={server} modpack={data.modpack} /> : null}
+      {data.pack ? <PackSync server={server} modpack={data.modpack} stats={data.shared} /> : null}
       {view === 'installed' || !source || data.modpack ? (
         <Installed server={server} overview={data} />
       ) : (
