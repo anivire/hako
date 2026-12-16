@@ -35,7 +35,7 @@ function useWide() {
 
 type Dialogs = 'updates' | 'retarget' | 'servers' | 'settings' | 'problems' | 'history' | 'files' | null
 
-const DRAWER = 'left-auto right-0 top-0 h-dvh max-h-dvh w-[min(100vw,40rem)] translate-x-0 translate-y-0 rounded-none rounded-l-2xl animate-drawer'
+const DRAWER = 'left-auto right-0 top-0 h-dvh max-h-dvh w-[min(100vw,40rem)] translate-x-0 translate-y-0 rounded-none animate-drawer'
 
 function Header({ pack, onDialog }: { pack: Pack; onDialog: (dialog: Dialogs) => void }) {
   const { t } = useTranslation()
@@ -97,7 +97,7 @@ function ExportButton({ pack }: { pack: Pack }) {
     }
   }
   return (
-    <Button disabled={busy} onClick={() => void run()}>
+    <Button variant="accent" disabled={busy} onClick={() => void run()}>
       <RiDownloadFill />
       {t('packs.export')}
     </Button>

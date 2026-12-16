@@ -228,6 +228,7 @@ export const packIdsSchema = z.object({ ids: z.array(z.number().int()).max(5000)
 export const packRetargetSchema = z.object({
   minecraft: z.string().min(1).max(32),
   loader: z.enum(PACK_LOADERS),
+  loaderVersion: z.string().min(1).max(64).nullable().default(null),
   apply: z.boolean().default(false),
 })
 

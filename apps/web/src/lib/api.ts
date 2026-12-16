@@ -192,7 +192,7 @@ export const api = {
   minecraftVersions: (snapshots: boolean) => get<string[]>(`/packs/minecraft-versions?snapshots=${snapshots}`),
   packCategories: (type: PackEntryType) => get<PackCategory[]>(`/packs/categories/${type}`),
   packIcon: (url: string) => `/api/packs/icon?url=${encodeURIComponent(url)}`,
-  loaderVersions: (id: string) => get<string[]>(`${pk(id)}/loader-versions`),
+  loaderVersions: (id: string, target?: { minecraft: string; loader: PackLoader }) => get<string[]>(`${pk(id)}/loader-versions${target ? `?${new URLSearchParams(target)}` : ''}`),
   searchPack: (id: string, params: { q: string; type: PackEntryType; sort: PackSort; category: string; compatible: boolean; page: number; platforms: PackPlatform[] }) =>
     get<PackSearchResult>(`${pk(id)}/search?${new URLSearchParams({ ...params, compatible: String(params.compatible), page: String(params.page), platforms: params.platforms.join(',') })}`),
   packProject: (id: string, platform: PackPlatform, project: string) => get<PackProjectDetails>(proj(id, platform, project)),
@@ -206,7 +206,7 @@ export const api = {
   packHistory: (id: string) => get<PackRevision[]>(`${pk(id)}/history`),
   applyPackUpdates: (id: string, ids: number[]) => request<{ jobId: string }>('POST', `${pk(id)}/updates`, { ids }),
   retargetPreview: (id: string, input: { minecraft: string; loader: PackLoader }) => request<{ changes: PackRetargetChange[] }>('POST', `${pk(id)}/retarget`, { ...input, apply: false }),
-  retargetPack: (id: string, input: { minecraft: string; loader: PackLoader }) => request<{ jobId: string }>('POST', `${pk(id)}/retarget`, { ...input, apply: true }),
+  retargetPack: (id: string, input: { minecraft: string; loader: PackLoader; loaderVersion: string | null }) => request<{ jobId: string }>('POST', `${pk(id)}/retarget`, { ...input, apply: true }),
   bulkPackEntries: (id: string, ids: number[], patch: { enabled?: boolean; side?: 'client' | 'server' | 'both' }) => request<Pack>('POST', `${pk(id)}/entries/bulk`, { ids, patch }),
   job: (id: string) => get<JobInfo>(`/jobs/${encodeURIComponent(id)}`),
   exportPack: async (id: string, onProgress: (done: number, total: number) => void): Promise<Blob> => {

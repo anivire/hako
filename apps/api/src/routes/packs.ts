@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { PACK_PLATFORMS, PACK_SORTS, PACK_TYPES, type PackPlatform, packCreateSchema, packEntryAddSchema, packEntryUpdateSchema, packEntriesUpdateSchema, packIdsSchema, packRetargetSchema, packUpdateSchema } from '@hako/shared'
+import { PACK_LOADERS, PACK_PLATFORMS, PACK_SORTS, PACK_TYPES, type PackPlatform, packCreateSchema, packEntryAddSchema, packEntryUpdateSchema, packEntriesUpdateSchema, packIdsSchema, packRetargetSchema, packUpdateSchema } from '@hako/shared'
 import { type AppEnv, requireAuth } from '../lib/auth'
 import { badRequest } from '../lib/http'
 import { proxyIcon } from '../lib/icon'
@@ -38,7 +38,9 @@ export const packRoutes = new Hono<AppEnv>()
   .get('/icon', (c) => proxyIcon(c.req.query('url') ?? ''))
   .get('/minecraft-versions', async (c) => {
     const options = await optionSource('minecraft-versions')({ snapshots: c.req.query('snapshots') === 'true' ? 'true' : 'false' }, '')
-    return c.json(options.filter((o) => o.value !== 'LATEST').map((o) => o.value))
+    const list = options.filter((o) => o.value !== 'LATEST')
+    const release = list.findIndex((o) => !o.hint)
+    return c.json(list.filter((o, i) => !o.hint || i < release).map((o) => o.value))
   })
   .get('/categories/:type', async (c) => c.json(await categories(oneOf(PACK_TYPES, c.req.param('type'), 'mod'))))
   .get('/:id', (c) => c.json(toPack(c.req.param('id'), c.get('user'))))
@@ -54,7 +56,10 @@ export const packRoutes = new Hono<AppEnv>()
     await deletePack(c.req.param('id'), c.get('user'))
     return c.json({ ok: true })
   })
-  .get('/:id/loader-versions', async (c) => c.json(await loaderVersions(loadPack(c.req.param('id')))))
+  .get('/:id/loader-versions', async (c) => {
+    const pack = loadPack(c.req.param('id'))
+    return c.json(await loaderVersions({ loader: oneOf(PACK_LOADERS, c.req.query('loader'), pack.loader), minecraft: (c.req.query('minecraft') || pack.minecraft).slice(0, 32) }))
+  })
   .get('/:id/search', async (c) => {
     const q = c.req.query()
     const platforms = (q.platforms ?? 'modrinth,curseforge').split(',').filter((p): p is PackPlatform => (PACK_PLATFORMS as readonly string[]).includes(p))

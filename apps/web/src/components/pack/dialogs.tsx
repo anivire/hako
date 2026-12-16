@@ -90,7 +90,18 @@ export function RetargetDialog({ pack, onPack, open, onOpenChange }: Open & { pa
   const { t } = useTranslation()
   const [minecraft, setMinecraft] = useState(pack.minecraft)
   const [loader, setLoader] = useState<PackLoader>(pack.loader)
+  const [loaderVersion, setLoaderVersion] = useState(pack.loaderVersion ?? '')
   const [changes, setChanges] = useState<PackRetargetChange[] | null>(null)
+  const loaderList = useQuery({ queryKey: ['loader-versions', loader, minecraft], queryFn: () => api.loaderVersions(pack.id, { minecraft, loader }), enabled: open && Boolean(minecraft), staleTime: 3_600_000 })
+  const save = useMutation({
+    mutationFn: () => api.updatePack(pack.id, { loaderVersion: loaderVersion || null }),
+    onSuccess: (next) => {
+      onPack(next)
+      toast.success(t('packs.retarget.done'))
+      onOpenChange(false)
+    },
+    onError: (e) => toast.error(errorMessage(e, t)),
+  })
   const [job, setJob] = useState<JobInfo | null>(null)
   const check = useMutation({
     mutationFn: () => api.retargetPreview(pack.id, { minecraft, loader }),
@@ -98,7 +109,7 @@ export function RetargetDialog({ pack, onPack, open, onOpenChange }: Open & { pa
     onError: (e) => toast.error(errorMessage(e, t)),
   })
   const run = useMutation({
-    mutationFn: () => runJob<{ pack: Pack }>(api.retargetPack(pack.id, { minecraft, loader }), setJob),
+    mutationFn: () => runJob<{ pack: Pack }>(api.retargetPack(pack.id, { minecraft, loader, loaderVersion: loaderVersion || null }), setJob),
     onSuccess: ({ pack: next }) => {
       onPack(next)
       toast.success(t('packs.retarget.done'))
@@ -118,6 +129,7 @@ export function RetargetDialog({ pack, onPack, open, onOpenChange }: Open & { pa
               value={minecraft}
               onChange={(v) => {
                 setMinecraft(v)
+                setLoaderVersion('')
                 setChanges(null)
               }}
             />
@@ -127,8 +139,18 @@ export function RetargetDialog({ pack, onPack, open, onOpenChange }: Open & { pa
               value={loader}
               onChange={(v) => {
                 setLoader(v)
+                setLoaderVersion('')
                 setChanges(null)
               }}
+            />
+          </Field>
+          <Field label={t('packs.settings.loaderVersion')} hint={t('packs.settings.loaderVersionHint')}>
+            <Select
+              value={loaderVersion}
+              onValueChange={setLoaderVersion}
+              disabled={!loaderList.data}
+              placeholder={loaderList.isPending ? t('packs.loading') : undefined}
+              options={[{ value: '', label: t('packs.settings.loaderAuto') }, ...(loaderList.data ?? []).slice(0, 60).map((v) => ({ value: v, label: v }))]}
             />
           </Field>
           {changes ? (
@@ -146,8 +168,12 @@ export function RetargetDialog({ pack, onPack, open, onOpenChange }: Open & { pa
             <Button variant="accent" loading={run.isPending} onClick={() => run.mutate()}>
               {t('packs.retarget.apply')}
             </Button>
+          ) : same ? (
+            <Button variant="accent" loading={save.isPending} disabled={loaderVersion === (pack.loaderVersion ?? '')} onClick={() => save.mutate()}>
+              {t('common.save')}
+            </Button>
           ) : (
-            <Button variant="accent" loading={check.isPending} disabled={same || !minecraft} onClick={() => check.mutate()}>
+            <Button variant="accent" loading={check.isPending} disabled={!minecraft} onClick={() => check.mutate()}>
               {t('packs.retarget.check')}
             </Button>
           )}

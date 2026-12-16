@@ -253,7 +253,7 @@ export async function applyUpdates(id: string, ids: number[], progress: Progress
   return count
 }
 
-export async function retarget(id: string, to: Target, apply: boolean, progress: Progress = () => {}): Promise<PackRetargetChange[]> {
+export async function retarget(id: string, to: Target & { loaderVersion?: string | null }, apply: boolean, progress: Progress = () => {}): Promise<PackRetargetChange[]> {
   const pack = loadPack(id)
   const rows = entriesOf(id)
   const found = await newestVersions(rows, to)
@@ -261,7 +261,7 @@ export async function retarget(id: string, to: Target, apply: boolean, progress:
   if (!apply) return changes
   // shortcut: one upstream lookup per changed entry, fine for packs of a few hundred mods, batch the lookups if Modrinth rate limits bite
   await moveTo(pack, rows, new Map([...found].flatMap(([k, v]) => (v ? [[k, v.versionId]] : []))), to, progress)
-  db.update(packs).set({ minecraft: to.minecraft, loader: to.loader, loaderVersion: null }).where(eq(packs.id, id)).run()
+  db.update(packs).set({ minecraft: to.minecraft, loader: to.loader, loaderVersion: to.loaderVersion ?? null }).where(eq(packs.id, id)).run()
   bump(id)
   return changes
 }
