@@ -157,11 +157,13 @@ export function packable(server: ServerRow): boolean {
   return !managed(server) && addonKind(server) === 'mods' && Boolean(serverGame(server)?.variables.some((v) => v.key === 'PACK_SHARE'))
 }
 
-async function addTree(out: Map<string, PackFile>, root: string) {
+const PLAYER_DIRS = ['resourcepacks', 'shaderpacks']
+
+async function addTree(out: Map<string, PackFile>, root: string, prefix = '') {
   for (const e of await fs.readdir(root, { recursive: true, withFileTypes: true }).catch(() => [])) {
     if (!e.isFile() || e.name.endsWith(DISABLED)) continue
     const file = path.join(e.parentPath, e.name)
-    const rel = path.relative(root, file).split(path.sep).join('/')
+    const rel = prefix + path.relative(root, file).split(path.sep).join('/')
     const stat = await fs.stat(file)
     out.set(rel, { path: rel, file, size: stat.size, sha1: await sha1(file, stat.size, stat.mtimeMs) })
   }
@@ -186,6 +188,7 @@ export async function packFiles(server: ServerRow): Promise<PackContents> {
   } else {
     const { prepared, files } = await load(server)
     for (const f of files) if (f.enabled && f.path.startsWith('mods/')) out.set(f.path, { path: f.path, file: await resolveInside(server.id, f.path, false), sha1: f.sha1 })
+    for (const dir of PLAYER_DIRS) await addTree(out, await resolveInside(server.id, dir, false), `${dir}/`)
     const ctx = prepared[0]?.ctx
     base = { minecraft: ctx?.params.gameVersion ? await gameVersion(ctx) : null, loader: ctx?.params.loader?.toLowerCase() || null, loaderVersion: null }
   }
