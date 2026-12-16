@@ -68,13 +68,13 @@ function remember(sha1: string, info: IdentifiedFile) {
 export async function cf<T>(url: string, body?: unknown): Promise<T> {
   const key = curseforgeKey()
   if (!key) badRequest('CURSEFORGE_KEY_MISSING')
-  const res = await fetch(`${API}${url}`, { method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined, headers: { 'x-api-key': key, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': env.userAgent }, signal: AbortSignal.timeout(20_000) }).catch((e: unknown) => {
+  const res = await fetch(`${API}${url}`, { method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined, headers: { 'x-api-key': key, 'User-Agent': env.userAgent, ...(body ? { 'Content-Type': 'application/json' } : {}) }, signal: AbortSignal.timeout(20_000) }).catch((e: unknown) => {
     console.warn(`[hako] curseforge ${url.split('?')[0]}: ${e instanceof Error ? e.message : e}`)
     return null
   })
-  if (res?.status === 401 || res?.status === 403) badRequest('CURSEFORGE_KEY_INVALID')
   if (!res?.ok) {
-    if (res) console.warn(`[hako] curseforge ${url.split('?')[0]}: HTTP ${res.status} ${(await res.text().catch(() => '')).slice(0, 200)}`)
+    if (res) console.warn(`[hako] curseforge ${url.split('?')[0]}: HTTP ${res.status} ${(await res.text().catch(() => '')).replace(/s+/g, ' ').slice(0, 300)}`)
+    if (res?.status === 401 || res?.status === 403) badRequest('CURSEFORGE_KEY_INVALID')
     throw new HTTPException(502, { message: 'UPSTREAM_FAILED' })
   }
   return ((await res.json()) as { data: T }).data
