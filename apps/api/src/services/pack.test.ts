@@ -17,6 +17,7 @@ test('packwiz index lists files and the manifest pins its hash', async () => {
   assert.match(manifest, /pack-format = "packwiz:1.1.0"/)
   assert.match(manifest, /\[versions\]\nminecraft = "1.21.4"/)
   assert.doesNotMatch(packManifest('x', index, null), /versions/)
+  assert.equal(packIndex([{ path: 'options.txt', sha1: 'cc' }, { path: 'config/options.txt', sha1: 'dd' }]), 'hash-format = "sha1"\n\n[[files]]\nfile = "options.txt"\nhash = "cc"\npreserve = true\n\n[[files]]\nfile = "config/options.txt"\nhash = "dd"\n')
 })
 
 test('prism instance picks a loader for the game version and runs the pack before launch', async () => {

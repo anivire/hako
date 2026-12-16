@@ -90,8 +90,10 @@ export function metafile(entry: Pick<PackFile, 'path' | 'sha1' | 'url'>): string
   return [`name = ${str(name)}`, `filename = ${str(name)}`, 'side = "both"', '', '[download]', `url = ${str(entry.url ?? '')}`, 'hash-format = "sha1"', `hash = ${str(entry.sha1)}`, ''].join('\n')
 }
 
+const PLAYER_OWNED = new Set(['options.txt', 'servers.dat'])
+
 export function packIndex(files: Pick<PackFile, 'path' | 'sha1' | 'url'>[]): string {
-  const entries = files.map((f) => (f.url ? `\n[[files]]\nfile = ${str(`${f.path}.pw.toml`)}\nhash = ${str(sha1(metafile(f)))}\nmetafile = true` : `\n[[files]]\nfile = ${str(f.path)}\nhash = ${str(f.sha1)}`))
+  const entries = files.map((f) => (f.url ? `\n[[files]]\nfile = ${str(`${f.path}.pw.toml`)}\nhash = ${str(sha1(metafile(f)))}\nmetafile = true` : `\n[[files]]\nfile = ${str(f.path)}\nhash = ${str(f.sha1)}${PLAYER_OWNED.has(f.path) ? '\npreserve = true' : ''}`))
   return ['hash-format = "sha1"', ...entries].join('\n') + '\n'
 }
 
