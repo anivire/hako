@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { syncBeforeStart } from '../packs/sync'
 import { PlayerTracker } from './players'
 import { curseforgeKey } from '../services/settings'
 import fs from 'node:fs'
@@ -298,11 +299,12 @@ class Instance {
 
   private async start(server: ServerRow) {
     if (this.status !== 'offline') return
-    const game = serverGame(server)
-    if (!game) throw new Error('GAME_UNKNOWN')
     this.setStatus('starting')
-    this.useGame(game)
     try {
+      server = await syncBeforeStart(server)
+      const game = serverGame(server)
+      if (!game) throw new Error('GAME_UNKNOWN')
+      this.useGame(game)
       const vars = templateVars(server, game)
       const image = interpolate(game.image, vars)
       const ports = serverPorts(server, game)

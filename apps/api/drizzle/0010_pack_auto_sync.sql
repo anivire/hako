@@ -1,0 +1,1 @@
+ALTER TABLE `servers` ADD `pack_auto_sync` integer DEFAULT false NOT NULL;

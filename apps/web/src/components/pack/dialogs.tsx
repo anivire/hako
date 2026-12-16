@@ -344,6 +344,29 @@ export function SyncDialog({ serverId, packId, packName, open, onOpenChange, onS
   )
 }
 
+export function PackAutoSync({ serverId, packId, enabled, disabled, compact }: { serverId: string; packId: string; enabled: boolean; disabled?: boolean; compact?: boolean }) {
+  const { t } = useTranslation()
+  const client = useQueryClient()
+  const change = useMutation({
+    mutationFn: (on: boolean) => api.setPackAutoSync(serverId, packId, on),
+    onSuccess: (server) => {
+      client.setQueryData(keys.server(serverId), server)
+      void client.invalidateQueries({ queryKey: keys.servers, exact: true })
+      void client.invalidateQueries({ queryKey: keys.packs })
+    },
+    onError: (e) => toast.error(errorMessage(e, t)),
+  })
+  return (
+    <Tooltip content={t('packs.servers.autoHint')}>
+      <label className="inline-flex items-center gap-2 text-[0.8125rem] font-medium text-foreground">
+        <Switch checked={enabled} disabled={disabled || change.isPending} onCheckedChange={(on) => change.mutate(on)} aria-label={t('packs.servers.auto')} />
+        {compact ? <span className="@[21rem]:hidden">{t('packs.servers.autoShort')}</span> : null}
+        <span className={compact ? 'hidden @[21rem]:inline' : undefined}>{t('packs.servers.auto')}</span>
+      </label>
+    </Tooltip>
+  )
+}
+
 export function ServersDialog({ pack, open, onOpenChange }: Open & { pack: Pack }) {
   const { t } = useTranslation()
   const client = useQueryClient()
@@ -359,43 +382,70 @@ export function ServersDialog({ pack, open, onOpenChange }: Open & { pack: Pack 
     onError: (e) => toast.error(errorMessage(e, t)),
   })
   const modded = new Set(games.data?.filter((g) => g.addons.some((a) => a.source === 'modrinth')).map((g) => g.id))
+  const editable = new Set(servers.data?.filter((s) => s.access.manage || s.access.permissions.includes('addons')).map((s) => s.id))
   const linked = new Set(pack.servers.map((s) => s.id))
   const candidates = (servers.data ?? []).filter((s) => modded.has(s.game) && !linked.has(s.id) && (s.access.manage || s.access.permissions.includes('addons')))
   const [pick, setPick] = useState('')
+  const selected = candidates.find((s) => s.id === pick)
   return (
     <>
       <Dialog open={open && !syncing} onOpenChange={onOpenChange}>
-        <DialogContent title={t('packs.servers.title')} description={t('packs.servers.hint')} className="w-[min(92vw,34rem)]">
-          <div className="flex flex-col gap-4 px-6 pb-6 pt-2">
+        <DialogContent title={t('packs.servers.title')} description={t('packs.servers.hint')} className="w-[min(94vw,38rem)]">
+          <div className="flex flex-col gap-5 px-6 pb-6 pt-2">
             {pack.servers.length ? (
-              <div className="flex flex-col gap-1">
-                {pack.servers.map((s) => (
-                  <div key={s.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted">
-                    <span className="min-w-0 flex-1 truncate text-sm">{s.name}</span>
-                    {s.outdated ? <Badge variant="warning">{t('packs.servers.outdated')}</Badge> : <Badge variant="success">{t('packs.servers.synced')}</Badge>}
-                    <Button size="sm" variant="secondary" onClick={() => setSyncing({ id: s.id })}>
-                      <RiRefreshLine />
-                      {t('packs.sync.short')}
-                    </Button>
-                    <Button size="icon-sm" variant="ghost" aria-label={t('packs.servers.unlink')} loading={unlink.isPending && unlink.variables === s.id} onClick={() => unlink.mutate(s.id)}>
-                      <RiLinkUnlinkM />
-                    </Button>
-                  </div>
-                ))}
+              <div className="@container flex flex-col gap-2">
+                {pack.servers.map((s) => {
+                  const server = servers.data?.find((item) => item.id === s.id)
+                  const disabled = !editable.has(s.id)
+                  return (
+                    <div key={s.id} className="flex flex-col gap-3 rounded-xl bg-foreground/[0.04] p-3 @[31rem]:flex-row @[31rem]:items-center">
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <ServerAvatar game={games.data?.find((game) => game.id === server?.game)} values={server?.variables ?? {}} icon={server?.icon} size={40} ring="var(--color-popover)" />
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="text-sm font-semibold [overflow-wrap:anywhere]">{s.name}</span>
+                          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <StatusDot tone={s.outdated ? 'warning' : 'success'} />
+                            {t(s.outdated ? 'packs.servers.outdated' : 'packs.servers.synced')}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="mr-auto flex items-center @[31rem]:mr-2">
+                          <PackAutoSync serverId={s.id} packId={pack.id} enabled={s.autoSync} disabled={disabled} compact />
+                        </div>
+                        <Button size="sm" variant={s.outdated ? 'accent' : 'secondary'} disabled={disabled} onClick={() => setSyncing({ id: s.id })}>
+                          <RiRefreshLine />
+                          {t('packs.history.sync')}
+                        </Button>
+                        <Tooltip content={t('packs.servers.unlink')}>
+                          <Button size="icon-sm" variant="ghost" aria-label={t('packs.servers.unlink')} disabled={disabled} loading={unlink.isPending && unlink.variables === s.id} onClick={async () => {
+                            if (await ask({ title: t('packs.link.unlinkTitle'), description: t('packs.link.unlinkHint'), confirm: t('packs.servers.unlink') })) unlink.mutate(s.id)
+                          }}>
+                            <RiLinkUnlinkM />
+                          </Button>
+                        </Tooltip>
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">{t('packs.servers.none')}</p>
             )}
-            <div className="flex flex-col gap-2">
-              <div className="text-sm font-medium">{t('packs.servers.link')}</div>
-              <div className="flex gap-2">
-                <Select value={pick} onValueChange={setPick} placeholder={candidates.length ? t('packs.servers.pick') : t('packs.servers.noCandidates')} disabled={!candidates.length} options={candidates.map((s) => ({ value: s.id, label: s.name, hint: s.pack ? t('packs.servers.replaces', { name: s.pack.name }) : undefined }))} className="min-w-0 flex-1" />
-                <Button variant="accent" disabled={!pick} onClick={() => setSyncing({ id: pick })}>
-                  {t('packs.servers.apply')}
-                </Button>
+            {games.isPending || servers.isPending ? <Skeleton className="h-10" /> : games.error || servers.error ? (
+              <p className="text-sm text-danger">{errorMessage(games.error ?? servers.error, t)}</p>
+            ) : candidates.length ? (
+              <div className="@container flex flex-col gap-2">
+                <div className="text-sm font-medium">{t('packs.servers.link')}</div>
+                <div className="flex flex-col gap-2 @[21rem]:flex-row">
+                  <Select value={selected?.id} onValueChange={setPick} placeholder={t('packs.servers.pick')} options={candidates.map((s) => ({ value: s.id, label: s.name, hint: s.pack ? t('packs.servers.replaces', { name: s.pack.name }) : undefined }))} className="min-w-0 @[21rem]:flex-1" />
+                  <Button variant="accent" disabled={!selected} onClick={() => selected && setSyncing({ id: selected.id })}>
+                    {t('packs.servers.apply')}
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">{t('packs.servers.applyHint')}</p>
               </div>
-              <p className="text-xs text-muted-foreground">{t('packs.servers.applyHint')}</p>
-            </div>
+            ) : !pack.servers.length ? <p className="text-xs text-muted-foreground">{t('packs.servers.noCandidates')}</p> : null}
           </div>
         </DialogContent>
       </Dialog>

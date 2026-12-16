@@ -49,6 +49,7 @@ export const servers = sqliteTable('servers', {
   ownerId: integer('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   packId: text('pack_id').references(() => packs.id, { onDelete: 'set null' }),
   packRevision: integer('pack_revision'),
+  packAutoSync: integer('pack_auto_sync', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull(),
 }, (t) => [index('servers_owner_idx').on(t.ownerId)])
 

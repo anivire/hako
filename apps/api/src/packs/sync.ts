@@ -219,3 +219,27 @@ export async function syncPack(server: ServerRow, packId: string, progress: Prog
   await fs.writeFile(await resolveInside(server.id, MANIFEST, false), JSON.stringify(manifest, null, 2))
   return { skipped }
 }
+
+export const packBusy = new Set<string>()
+
+export async function linkPack(server: ServerRow, packId: string, progress?: Progress, automatic = false) {
+  const pack = loadPack(packId)
+  const variables = resolveVariables(requireGame(server.game), { ...server.variables, KIND: 'core', TYPE: pack.loader.toUpperCase(), VERSION: pack.minecraft }, server.variables)
+  const { skipped } = await syncPack(server, packId, progress, automatic)
+  if (loadPack(packId).revision !== pack.revision) badRequest('PACK_HISTORY_CHANGED')
+  const row = db.update(servers).set({ variables, packId, packRevision: skipped.length ? null : pack.revision, packAutoSync: server.packId === packId && server.packAutoSync }).where(eq(servers.id, server.id)).returning().get()!
+  return { row, skipped }
+}
+
+export async function syncBeforeStart(server: ServerRow): Promise<ServerRow> {
+  if (packBusy.has(server.id)) badRequest('PACK_SYNC_RUNNING')
+  const current = db.select().from(servers).where(eq(servers.id, server.id)).get()
+  if (!current) badRequest('SERVER_NOT_FOUND')
+  if (!current.packAutoSync || !current.packId || loadPack(current.packId).revision === current.packRevision) return current
+  packBusy.add(current.id)
+  try {
+    return (await linkPack(current, current.packId, undefined, true)).row
+  } finally {
+    packBusy.delete(current.id)
+  }
+}

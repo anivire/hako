@@ -71,6 +71,13 @@
       "when": 1797394231775,
       "tag": "0009_pack_revisions",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797413410939,
+      "tag": "0010_pack_auto_sync",
+      "breakpoints": true
     }
   ]
 }

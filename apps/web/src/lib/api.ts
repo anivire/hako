@@ -226,8 +226,9 @@ export const api = {
     return new Blob(chunks as BlobPart[], { type: res.headers.get('Content-Type') ?? 'application/zip' })
   },
   packDiff: (id: string, packId: string) => get<PackDiff>(`${at(id)}/pack/diff?pack=${encodeURIComponent(packId)}`),
-  syncPack: (id: string, packId: string) => request<{ jobId: string }>('POST', `${at(id)}/pack/sync`, { packId }),
+  syncPack: (id: string, packId: string, importLocal: boolean) => request<{ jobId: string }>('POST', `${at(id)}/pack/sync`, { packId, importLocal }),
   importPack: (id: string) => request<{ jobId: string }>('POST', `${at(id)}/pack/import`),
+  setPackAutoSync: (id: string, packId: string, enabled: boolean) => request<Server>('PUT', `${at(id)}/pack/auto-sync`, { packId, enabled }),
   unlinkPack: (id: string) => request<Server>('DELETE', `${at(id)}/pack`),
 
   consoleUrl: (id: string) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api${at(id)}/ws`,

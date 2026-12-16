@@ -68,7 +68,7 @@ function summary(row: PackRow, rows: EntryRow[], user: UserRow): PackSummary {
     canDelete: user.role === 'admin' || row.createdBy === user.id,
     counts,
     size: rows.reduce((sum, e) => sum + (e.enabled ? e.size : 0), 0),
-    servers: linked.filter((s) => accessOf(s, user)).map((s) => ({ id: s.id, name: s.name, outdated: s.packRevision !== row.revision })),
+    servers: linked.filter((s) => accessOf(s, user)).map((s) => ({ id: s.id, name: s.name, autoSync: s.packAutoSync, outdated: s.packRevision !== row.revision })),
     updatedAt: row.updatedAt,
   }
 }
@@ -107,7 +107,7 @@ export function updatePack(id: string, input: { name?: string; description?: str
 export async function deletePack(id: string, user: UserRow) {
   const row = loadPack(id)
   if (user.role !== 'admin' && row.createdBy !== user.id) badRequest('FORBIDDEN')
-  db.update(servers).set({ packId: null, packRevision: null }).where(eq(servers.packId, id)).run()
+  db.update(servers).set({ packId: null, packRevision: null, packAutoSync: false }).where(eq(servers.packId, id)).run()
   db.delete(packs).where(eq(packs.id, id)).run()
   await fs.rm(packDir(id), { recursive: true, force: true })
 }

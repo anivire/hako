@@ -51,7 +51,10 @@ export type PackProblem =
   | { kind: 'version'; entryId: number }
   | { kind: 'manual'; entryId: number }
 
+export const packAutoSyncSchema = z.object({ packId: z.string().min(1).max(32), enabled: z.boolean() })
+
 export interface PackServerLink {
+  autoSync: boolean
   id: string
   name: string
   outdated: boolean

@@ -4,13 +4,13 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { upgradeWebSocket } from '@hono/node-server'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { createMiddleware } from 'hono/factory'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { type Member, type Permission, type PortCheck, type QuickStats, type Server, type ServerAccess, backupLimitSchema, memberSchema, scheduleSchema, serverInviteCreateSchema, addonInstallSchema, addonToggleSchema, addonUpdateSchema, powerSchema, serverCreateSchema, serverUpdateSchema } from '@hako/shared'
+import { type Member, type Permission, type PortCheck, type QuickStats, type Server, type ServerAccess, backupLimitSchema, packAutoSyncSchema, packSyncSchema, memberSchema, scheduleSchema, serverInviteCreateSchema, addonInstallSchema, addonToggleSchema, addonUpdateSchema, powerSchema, serverCreateSchema, serverUpdateSchema } from '@hako/shared'
 import { addonKind, addonSource, addonTarget, modpackStatus, addonUpdates, addonsOverview, installAddon, unlinkModpack, removeAddon, setAddonEnabled, updateAddons } from '../addons/manager'
 import { accessOf, allows, requiredPermission } from '../lib/access'
 import { db, now } from '../db/client'
@@ -44,24 +44,14 @@ type ServerEnv = AppEnv & { Variables: { server: ServerRow; access: ServerAccess
 const MAX_WORLD_UPLOAD = 512 * 1024 * 1024
 
 function serverPack(row: ServerRow): Server['pack'] {
-  const pack = row.packId ? db.select({ id: packs.id, name: packs.name, revision: packs.revision }).from(packs).where(eq(packs.id, row.packId)).get() : undefined
-  return pack ? { id: pack.id, name: pack.name, outdated: pack.revision !== row.packRevision } : null
+  const pack = row.packId ? db.select({ id: packs.id, name: packs.name, icon: packs.icon, loader: packs.loader, minecraft: packs.minecraft, revision: packs.revision }).from(packs).where(eq(packs.id, row.packId)).get() : undefined
+  return pack ? { ...pack, autoSync: row.packAutoSync, outdated: pack.revision !== row.packRevision } : null
 }
-
-const packBusy = new Set<string>()
 
 function packJob<T>(c: { get: (key: 'user') => { id: number } }, server: ServerRow, run: (progress: Progress) => Promise<T>) {
   if (packBusy.has(server.id)) badRequest('PACK_SYNC_RUNNING')
   packBusy.add(server.id)
   return startJob(c.get('user').id, (progress) => actor.run(c.get('user').id, () => run(progress)).finally(() => packBusy.delete(server.id)))
-}
-
-async function linkPack(server: ServerRow, packId: string, progress?: Progress) {
-  const pack = loadPack(packId)
-  const { skipped } = await syncPack(server, packId, progress)
-  const variables = resolveVariables(requireGame(server.game), { ...server.variables, KIND: 'core', TYPE: pack.loader.toUpperCase(), VERSION: pack.minecraft }, server.variables)
-  const row = db.update(servers).set({ variables, packId, packRevision: pack.revision }).where(eq(servers.id, server.id)).returning().get()!
-  return { row, skipped }
 }
 
 function toServer(row: ServerRow, access: ServerAccess): Server {
@@ -361,8 +351,17 @@ export const serverRoutes = new Hono<ServerEnv>()
       }),
     )
   })
+  .put('/:id/pack/auto-sync', async (c) => {
+    const { packId, enabled } = await parseBody(c, packAutoSyncSchema)
+    const id = c.get('server').id
+    if (packBusy.has(id)) badRequest('PACK_SYNC_RUNNING')
+    const row = db.update(servers).set({ packAutoSync: enabled }).where(and(eq(servers.id, id), eq(servers.packId, packId))).returning().get()
+    if (!row) badRequest('PACK_NOT_FOUND')
+    return c.json(toServer(row, c.get('access')))
+  })
   .delete('/:id/pack', (c) => {
-    const row = db.update(servers).set({ packId: null, packRevision: null }).where(eq(servers.id, c.get('server').id)).returning().get()!
+    if (packBusy.has(c.get('server').id)) badRequest('PACK_SYNC_RUNNING')
+    const row = db.update(servers).set({ packId: null, packRevision: null, packAutoSync: false }).where(eq(servers.id, c.get('server').id)).returning().get()!
     return c.json(toServer(row, c.get('access')))
   })
   .put('/:id/map', async (c) => {
