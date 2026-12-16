@@ -8,13 +8,15 @@ import {
   RiFileTextFill,
   RiFolder3Fill,
   RiFolderAddFill,
+  RiFolderZipFill,
+  RiSearchLine,
   RiSave3Fill,
   RiServerFill,
   RiUploadCloud2Fill,
   RiUploadFill,
 } from '@remixicon/react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { FileEntry, Server } from '@hako/shared'
+import type { FileEntry, FileMatch, Server } from '@hako/shared'
 import { Badge, Button, Card, Dialog, DialogContent, EmptyState, Field, Input, Popover, PopoverContent, PopoverTrigger, Progress, Skeleton, Tooltip, cn, toast } from '@hako/ui'
 import { type DragEvent, type FormEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -23,10 +25,13 @@ import { ask } from '../../lib/confirm'
 import { api } from '../../lib/api'
 import { formatBytes, joinPath, parentPath } from '../../lib/format'
 import { errorMessage, keys, useUser } from '../../lib/queries'
+import { useDebounced } from '../../lib/use-debounced'
 import { droppedFiles, uploads, useUploads } from '../../lib/uploads'
 import { CodeEditor, languageOf } from '../code-editor'
 
 const DRAG_TYPE = 'application/x-hako-path'
+const SEARCH_LIMIT = 200
+const ARCHIVE = /\.(zip|tar|tar\.gz|tgz)$/i
 
 function FileEditor({ server, path, onClose }: { server: Server; path: string; onClose: () => void }) {
   const { t } = useTranslation()
@@ -175,12 +180,14 @@ export function ServerFiles({ server }: { server: Server }) {
       change(next)
       return next
     })
-  const open = (path: string) =>
+  const open = (path: string) => {
+    setQuery('')
     navigate((next) => {
       next.delete('file')
       if (path) next.set('path', path)
       else next.delete('path')
     })
+  }
   const edit = (path: string | null) => navigate((next) => (path ? next.set('file', path) : next.delete('file')))
   const remove = useMutation({
     mutationFn: (entry: FileEntry) => api.removePath(server.id, joinPath(dir, entry.name)),
@@ -190,6 +197,17 @@ export function ServerFiles({ server }: { server: Server }) {
   const move = useMutation({
     mutationFn: ({ from, to }: { from: string; to: string }) => api.movePath(server.id, from, to),
     onSuccess: refresh,
+    onError: (e) => toast.error(errorMessage(e, t)),
+  })
+  const [query, setQuery] = useState('')
+  const q = useDebounced(query.trim())
+  const search = useQuery({ queryKey: ['files', server.id, 'search', q], queryFn: () => api.searchFiles(server.id, q), enabled: q.length >= 2, placeholderData: keepPreviousData })
+  const extract = useMutation({
+    mutationFn: (path: string) => api.extract(server.id, path),
+    onSuccess: (result) => {
+      toast.success(t('files.extracted', { count: result.files }))
+      refresh()
+    },
     onError: (e) => toast.error(errorMessage(e, t)),
   })
   const makeDir = useMutation({
@@ -272,6 +290,10 @@ export function ServerFiles({ server }: { server: Server }) {
             </span>
           ))}
         </nav>
+        <div className="relative w-full sm:w-56">
+          <RiSearchLine className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-subtle-foreground" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQuery('')} placeholder={t('files.search')} aria-label={t('files.search')} className="h-8 pl-9" />
+        </div>
         <SftpInfo server={server} />
         <Button size="sm" onClick={() => setFolder('')}>
           <RiFolderAddFill />
@@ -311,7 +333,9 @@ export function ServerFiles({ server }: { server: Server }) {
         </DialogContent>
       </Dialog>
       <div className="relative">
-        {files.isPending ? (
+        {query.trim().length >= 2 ? (
+          <SearchResults server={server} results={search.data} pending={search.isPending || q !== query.trim()} onOpen={(m) => (m.dir ? open(m.path) : edit(m.path))} />
+        ) : files.isPending ? (
           <Card className="flex flex-col gap-1 p-1.5">
             {Array.from({ length: 8 }, (_, i) => (
               <div key={i} className="flex items-center gap-3 px-2.5 py-2">
@@ -352,6 +376,21 @@ export function ServerFiles({ server }: { server: Server }) {
                   <span className="hidden w-20 text-right font-mono text-xs text-subtle-foreground sm:block">{entry.dir ? '' : formatBytes(entry.size)}</span>
                   <span className="hidden w-32 text-right text-xs text-subtle-foreground md:block">{date.format(new Date(entry.modifiedAt))}</span>
                   <div className="flex gap-0.5">
+                    {!entry.dir && ARCHIVE.test(entry.name) ? (
+                      <Tooltip content={t('files.extract')}>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t('files.extract')}
+                          loading={extract.isPending && extract.variables === path}
+                          onClick={() => {
+                            void ask({ title: t('files.extractConfirm', { name: entry.name }), description: t('files.extractHint'), confirm: t('files.extract') }).then((ok) => ok && extract.mutate(path))
+                          }}
+                        >
+                          <RiFolderZipFill />
+                        </Button>
+                      </Tooltip>
+                    ) : null}
                     {entry.dir ? null : (
                       <Tooltip content={t('files.download')}>
                         <Button asChild variant="ghost" size="icon-sm">
@@ -389,6 +428,41 @@ export function ServerFiles({ server }: { server: Server }) {
         ) : null}
       </div>
     </div>
+  )
+}
+
+function SearchResults({ server, results, pending, onOpen }: { server: Server; results?: FileMatch[]; pending: boolean; onOpen: (match: FileMatch) => void }) {
+  const { t } = useTranslation()
+  if (!results) return <Card className="flex flex-col gap-1 p-1.5">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="mx-2.5 my-2 h-3.5" style={{ width: `${[40, 28, 34, 22][i]}%` }} />)}</Card>
+  if (!results.length) return <EmptyState icon={<RiSearchLine className="size-10 text-subtle-foreground" />} title={t('files.searchEmpty')} />
+  return (
+    <Card className={cn('overflow-hidden p-1.5 transition-opacity', pending && 'opacity-60')}>
+      {results.map((m) => {
+        const parent = parentPath(m.path)
+        return (
+          <div key={m.path} className="flex items-center gap-3 rounded-lg px-2.5 py-1.5 hover:bg-muted">
+            <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left text-sm" onClick={() => onOpen(m)}>
+              {m.dir ? <RiFolder3Fill className="size-4 shrink-0 text-accent" /> : <RiFileTextFill className="size-4 shrink-0 text-muted-foreground" />}
+              <span className="min-w-0 break-all">
+                {m.name}
+                {parent ? <span className="ml-2 font-mono text-xs text-subtle-foreground">/{parent}</span> : null}
+              </span>
+            </button>
+            <span className="hidden w-20 text-right font-mono text-xs text-subtle-foreground sm:block">{m.dir ? '' : formatBytes(m.size)}</span>
+            {m.dir ? null : (
+              <Tooltip content={t('files.download')}>
+                <Button asChild variant="ghost" size="icon-sm">
+                  <a href={api.downloadUrl(server.id, m.path)} download aria-label={t('files.download')}>
+                    <RiDownloadFill />
+                  </a>
+                </Button>
+              </Tooltip>
+            )}
+          </div>
+        )
+      })}
+      {results.length >= SEARCH_LIMIT ? <div className="px-2.5 py-2 text-xs text-muted-foreground">{t('files.searchLimit', { count: SEARCH_LIMIT })}</div> : null}
+    </Card>
   )
 }
 

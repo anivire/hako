@@ -32,7 +32,7 @@ import { createSchedule, deleteSchedule, listSchedules, runScheduleNow, updateSc
 import { backupBusy, backupFile, backupsOverview, createBackup, pruneBackups, removeBackups, restoreBackup } from '../services/backups'
 import { proxyMap, setMap, setMapShare, sharedServer } from '../services/map'
 import { packResponse, packServer, setPackShare } from '../services/pack'
-import { MAX_EDIT_BYTES, listDir, makeDir, movePath, readText, removePath, resolveInside, writeFile, writeUpload } from '../services/files'
+import { MAX_EDIT_BYTES, extractArchive, listDir, makeDir, movePath, readText, removePath, resolveInside, searchFiles, writeFile, writeUpload } from '../services/files'
 
 type ServerEnv = AppEnv & { Variables: { server: ServerRow; access: ServerAccess } }
 
@@ -275,6 +275,8 @@ export const serverRoutes = new Hono<ServerEnv>()
   })
   .get('/:id/usage', async (c) => c.json({ bytes: await diskUsage(c.get('server').id) }))
   .get('/:id/files', async (c) => c.json(await listDir(c.get('server').id, pathQuery(c))))
+  .get('/:id/files/search', async (c) => c.json(await searchFiles(c.get('server').id, (c.req.query('q') ?? '').slice(0, 200))))
+  .post('/:id/files/extract', async (c) => c.json(await extractArchive(c.get('server').id, pathQuery(c))))
   .get('/:id/files/content', async (c) => c.json({ content: await readText(c.get('server').id, pathQuery(c)) }))
   .put('/:id/files/content', bodyLimit({ maxSize: MAX_EDIT_BYTES * 2, onError: () => badRequest('FILE_TOO_LARGE') }), async (c) => {
     const { content } = await parseBody(c, z.object({ content: z.string().max(MAX_EDIT_BYTES) }))

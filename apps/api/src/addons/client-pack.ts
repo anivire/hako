@@ -1,17 +1,17 @@
 import { createHash } from 'node:crypto'
-import { createReadStream, createWriteStream } from 'node:fs'
+import { createWriteStream } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
-import { createInflateRaw } from 'node:zlib'
 import { variableVisible } from '@hako/shared'
 import { env } from '../env'
 import { serverGame } from '../games/registry'
 import { badRequest, fetchJson, notFound } from '../lib/http'
 import type { ServerRow } from '../runtime/instances'
 import { resolveInside } from '../services/files'
+import { readZip, safeRelative } from '../lib/zip'
 import { curseforgeFile, curseforgePackFiles } from './curseforge'
 
 export interface PackFile {
@@ -50,11 +50,6 @@ const MR_LOADERS: Record<string, string> = { 'fabric-loader': 'fabric', 'quilt-l
 const META_FILES = ['modrinth.index.json', 'manifest.json']
 const building = new Map<string, Promise<Stored>>()
 
-export function safeRelative(raw: string): string | null {
-  const clean = path.posix.normalize(raw.replace(/\\/g, '/'))
-  if (!clean || clean === '.' || clean === '..' || clean.startsWith('../') || clean.startsWith('/') || /^[a-zA-Z]:/.test(clean)) return null
-  return clean
-}
 
 export function parseMrpack(index: MrIndex): Omit<Stored, 'overrides'> {
   const files = index.files.flatMap((f) => {
@@ -75,78 +70,26 @@ async function readJson<T>(file: string): Promise<T | null> {
   return fs.readFile(file, 'utf8').then((text) => JSON.parse(text) as T).catch(() => null)
 }
 
-const MAX32 = 0xffffffff
-
-function zip64Field(extra: Buffer, wanted: boolean[]): number[] {
-  for (let p = 0; p + 4 <= extra.length; p += 4 + extra.readUInt16LE(p + 2)) {
-    if (extra.readUInt16LE(p) !== 1) continue
-    let at = p + 4
-    return wanted.map((need) => {
-      if (!need) return -1
-      const value = Number(extra.readBigUInt64LE(at))
-      at += 8
-      return value
-    })
-  }
-  return wanted.map(() => -1)
-}
-
 export async function extractZip(file: string, dir: string): Promise<Record<string, string>> {
-  const handle = await fs.open(file, 'r')
   const meta: Record<string, string> = {}
-  try {
-    const { size } = await handle.stat()
-    const tail = Buffer.alloc(Math.min(size, 65_557 + 20))
-    await handle.read(tail, 0, tail.length, size - tail.length)
-    const eocd = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
-    if (eocd < 0) badRequest('PACK_UNSUPPORTED')
-    let count = tail.readUInt16LE(eocd + 10)
-    let cdSize = tail.readUInt32LE(eocd + 12)
-    let cdOffset = tail.readUInt32LE(eocd + 16)
-    if (cdOffset === MAX32 || count === 0xffff) {
-      if (eocd < 20 || tail.readUInt32LE(eocd - 20) !== 0x07064b50) badRequest('PACK_UNSUPPORTED')
-      const record = Buffer.alloc(56)
-      await handle.read(record, 0, 56, Number(tail.readBigUInt64LE(eocd - 12)))
-      count = Number(record.readBigUInt64LE(32))
-      cdSize = Number(record.readBigUInt64LE(40))
-      cdOffset = Number(record.readBigUInt64LE(48))
-    }
-    const cd = Buffer.alloc(cdSize)
-    await handle.read(cd, 0, cdSize, cdOffset)
-    for (let p = 0, i = 0; i < count; i++) {
-      if (cd.readUInt32LE(p) !== 0x02014b50) badRequest('PACK_UNSUPPORTED')
-      const method = cd.readUInt16LE(p + 10)
-      let compressed = cd.readUInt32LE(p + 20)
-      const plain = cd.readUInt32LE(p + 24)
-      const nameLength = cd.readUInt16LE(p + 28)
-      const extraLength = cd.readUInt16LE(p + 30)
-      let local = cd.readUInt32LE(p + 42)
-      const name = cd.toString('utf8', p + 46, p + 46 + nameLength)
-      const [, big, offset] = zip64Field(cd.subarray(p + 46 + nameLength, p + 46 + nameLength + extraLength), [plain === MAX32, compressed === MAX32, local === MAX32])
-      if (big! >= 0) compressed = big!
-      if (offset! >= 0) local = offset!
-      p += 46 + nameLength + extraLength + cd.readUInt16LE(p + 32)
+  await readZip(
+    file,
+    async (name, open) => {
       const rel = META_FILES.includes(name) ? null : safeRelative(name)
-      if (name.endsWith('/') || (!META_FILES.includes(name) && !rel?.includes('/'))) continue
-      if (method !== 0 && method !== 8) badRequest('PACK_UNSUPPORTED')
-      const head = Buffer.alloc(30)
-      await handle.read(head, 0, 30, local)
-      const start = local + 30 + head.readUInt16LE(26) + head.readUInt16LE(28)
-      const source = compressed > 0 ? createReadStream(file, { start, end: start + compressed - 1 }) : Readable.from([])
-      const data = method === 8 ? source.pipe(createInflateRaw()) : source
+      if (name.endsWith('/') || (!META_FILES.includes(name) && !rel?.includes('/'))) return
+      const data = open()
       if (!rel) {
         const parts: Buffer[] = []
         for await (const chunk of data) parts.push(chunk as Buffer)
         meta[name] = Buffer.concat(parts).toString('utf8')
-        continue
+        return
       }
       const target = path.join(dir, rel)
       await fs.mkdir(path.dirname(target), { recursive: true })
       await pipeline(data, createWriteStream(target))
-    }
-  } finally {
-    await handle.close()
-  }
+    },
+    'PACK_UNSUPPORTED',
+  )
   return meta
 }
 

@@ -86,6 +86,8 @@ export function errorMessage(error: unknown, t: TFunction): string {
     PLAYER_NAME_INVALID: 'errors.playerName',
     FILE_TOO_LARGE: 'errors.fileTooLarge',
     FILE_BINARY: 'errors.fileBinary',
+    ARCHIVE_UNSUPPORTED: 'errors.archiveUnsupported',
+    ARCHIVE_INVALID: 'errors.archiveInvalid',
     MAP_UNSUPPORTED: 'errors.mapUnsupported',
     NOT_A_FILE: 'errors.path',
     MODPACK_LINKED: 'errors.modpackLinked',

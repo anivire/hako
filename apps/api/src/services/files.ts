@@ -5,8 +5,10 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
-import type { FileEntry } from '@hako/shared'
+import type { FileEntry, FileMatch } from '@hako/shared'
+import * as tar from 'tar'
 import { badRequest, notFound } from '../lib/http'
+import { readZip, safeRelative } from '../lib/zip'
 import { serverDir } from '../runtime/instances'
 
 export const MAX_EDIT_BYTES = 2 * 1024 * 1024
@@ -94,4 +96,76 @@ export async function movePath(serverId: string, from: string, to: string) {
   if (await fs.stat(target).then(() => true, () => false)) badRequest('PATH_EXISTS')
   await fs.mkdir(path.dirname(target), { recursive: true })
   await fs.rename(source, target)
+}
+
+const SEARCH_LIMIT = 200
+const SEARCH_VISITS = 50_000
+
+export async function searchFiles(serverId: string, query: string): Promise<FileMatch[]> {
+  const root = await resolveInside(serverId, '')
+  const needle = query.trim().toLowerCase()
+  if (!needle) return []
+  const out: FileMatch[] = []
+  const queue = ['']
+  let visited = 0
+  while (queue.length && out.length < SEARCH_LIMIT && visited < SEARCH_VISITS) {
+    const rel = queue.shift()!
+    const entries = await fs.readdir(path.join(root, rel), { withFileTypes: true }).catch(() => [])
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (e.isSymbolicLink() || ++visited > SEARCH_VISITS) continue
+      const child = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) queue.push(child)
+      if (out.length < SEARCH_LIMIT && e.name.toLowerCase().includes(needle)) {
+        const stat = await fs.stat(path.join(root, child)).catch(() => null)
+        out.push({ path: child, name: e.name, dir: e.isDirectory(), size: stat?.size ?? 0, modifiedAt: stat?.mtime.toISOString() ?? new Date(0).toISOString() })
+      }
+    }
+  }
+  return out
+}
+
+export function archiveKind(name: string): 'zip' | 'tar' | null {
+  const lower = name.toLowerCase()
+  if (lower.endsWith('.zip')) return 'zip'
+  if (lower.endsWith('.tar') || lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) return 'tar'
+  return null
+}
+
+export async function extractArchive(serverId: string, relative: string): Promise<{ files: number }> {
+  const file = await resolveInside(serverId, relative, false)
+  const kind = archiveKind(file)
+  if (!kind) badRequest('ARCHIVE_UNSUPPORTED')
+  const stat = await fs.stat(file).catch(() => notFound('PATH_NOT_FOUND'))
+  if (!stat.isFile()) badRequest('NOT_A_FILE')
+  const base = path.posix.dirname(relative.replace(/\\/g, '/').replace(/^\/+/, ''))
+  const destRel = base === '.' ? '' : base
+  let files = 0
+  if (kind === 'zip') {
+    await readZip(file, async (name, open) => {
+      const rel = safeRelative(name)
+      if (!rel) return
+      const target = await resolveInside(serverId, destRel ? `${destRel}/${rel}` : rel, false)
+      if (name.endsWith('/')) return void (await fs.mkdir(target, { recursive: true }))
+      await fs.mkdir(path.dirname(target), { recursive: true })
+      if ((await fs.lstat(target).catch(() => null))?.isSymbolicLink()) badRequest('PATH_INVALID')
+      await pipeline(open(), createWriteStream(target))
+      files++
+    })
+    return { files }
+  }
+  const dest = await resolveInside(serverId, destRel)
+  await tar
+    .x({
+      file,
+      cwd: dest,
+      strict: true,
+      preserveOwner: false,
+      filter: (_, entry) => {
+        const type = 'type' in entry ? entry.type : null
+        if (type === 'File' || type === 'OldFile') files++
+        return type === 'File' || type === 'OldFile' || type === 'Directory'
+      },
+    })
+    .catch(() => badRequest('ARCHIVE_INVALID'))
+  return { files }
 }

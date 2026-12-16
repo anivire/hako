@@ -339,6 +339,10 @@ export interface FileEntry {
   modifiedAt: string
 }
 
+export interface FileMatch extends FileEntry {
+  path: string
+}
+
 export type PlayerList = 'ops' | 'whitelist' | 'bans'
 
 export interface PlayerEntry {

@@ -38,7 +38,8 @@ test('prism instance picks a loader for the game version and runs the pack befor
 })
 
 test('modpack files become metafiles and client-only parts stay in the client pack', async () => {
-  const { parseMrpack, parseCurseforgeLoader, safeRelative } = await import('../addons/client-pack')
+  const { parseMrpack, parseCurseforgeLoader } = await import('../addons/client-pack')
+  const { safeRelative } = await import('../lib/zip')
   const { packIndex, metafile } = await import('./pack')
   const parsed = parseMrpack({
     dependencies: { minecraft: '1.21.1', 'fabric-loader': '0.16.5' },
