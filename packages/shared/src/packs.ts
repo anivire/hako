@@ -82,6 +82,8 @@ export interface Pack extends PackSummary {
   problems: PackProblem[]
 }
 
+export type PackAuthor = { platform: PackPlatform; id: string; name: string }
+
 export interface PackProject {
   platform: PackPlatform
   id: string
@@ -89,6 +91,7 @@ export interface PackProject {
   name: string
   description: string
   author: string
+  authorId?: string
   icon: string | null
   downloads: number
   updatedAt: string | null
@@ -116,7 +119,7 @@ export interface PackProjectDetails {
   downloads: number
   updatedAt: string | null
   license: string | null
-  authors: string[]
+  authors: PackAuthor[]
   categories: string[]
   gallery: { url: string; thumb: string; title: string | null; description: string | null }[]
   links: { kind: 'source' | 'issues' | 'wiki' | 'discord' | 'website' | 'donate'; url: string }[]

@@ -974,8 +974,9 @@ export const ru = {
     search: {
       placeholder: 'Поиск по Modrinth и CurseForge',
       sort: 'Сортировка',
-      sorts: { relevance: 'по релевантности', downloads: 'по загрузкам', updated: 'по обновлению', newest: 'новые' },
+      sorts: { relevance: 'По релевантности', downloads: 'По загрузкам', updated: 'По обновлению', newest: 'Новые' },
       category: 'Категория',
+      byAuthor: 'Автор:',
       anyCategory: 'Любая категория',
       compatible: 'Только совместимые',
       nothing: 'Ничего не нашлось',

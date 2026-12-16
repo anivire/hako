@@ -976,8 +976,9 @@ export const en: Messages = {
     search: {
       placeholder: 'Search Modrinth and CurseForge',
       sort: 'Sort',
-      sorts: { relevance: 'relevance', downloads: 'downloads', updated: 'last updated', newest: 'newest' },
+      sorts: { relevance: 'Relevance', downloads: 'Downloads', updated: 'Last updated', newest: 'Newest' },
       category: 'Category',
+      byAuthor: 'By',
       anyCategory: 'Any category',
       compatible: 'Compatible only',
       nothing: 'Nothing found',

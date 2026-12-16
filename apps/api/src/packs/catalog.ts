@@ -99,7 +99,7 @@ interface CfMod {
   dateModified: string
   logo: { thumbnailUrl: string } | null
   links: { websiteUrl: string | null; wikiUrl: string | null; issuesUrl: string | null; sourceUrl: string | null }
-  authors: { name: string }[]
+  authors: { id: number; name: string }[]
   categories: { name: string }[]
   screenshots: { title: string | null; description: string | null; url: string; thumbnailUrl: string }[]
 }
@@ -171,13 +171,14 @@ async function mrSearch(target: Target, o: SearchOptions): Promise<{ items: Pack
   const facets = [[`project_type:${o.type}`]]
   if (o.type === 'mod') facets.push(acceptedLoaders(target.loader).map((l) => `categories:${l}`))
   if (o.compatible) facets.push([`versions:${target.minecraft}`])
+  if (o.author) facets.push([`author:${o.author}`])
   if (o.category) facets.push([`categories:${o.category}`])
   const index = o.sort === 'relevance' && !o.q ? 'downloads' : o.sort
   const q = new URLSearchParams({ query: o.q, facets: JSON.stringify(facets), offset: String(o.page * PAGE), limit: String(PAGE), index })
   const res = await mr<{ hits: MrHit[]; total_hits: number }>(`/search?${q}`)
   return {
     more: (o.page + 1) * PAGE < res.total_hits,
-    items: res.hits.map((h) => ({ platform: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, description: h.description, author: h.author, icon: h.icon_url || null, downloads: h.downloads, updatedAt: h.date_modified, url: `https://modrinth.com/${h.project_type}/${h.slug}`, also: [] })),
+    items: res.hits.map((h) => ({ platform: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, description: h.description, author: h.author, authorId: h.author, icon: h.icon_url || null, downloads: h.downloads, updatedAt: h.date_modified, url: `https://modrinth.com/${h.project_type}/${h.slug}`, also: [] })),
   }
 }
 
@@ -192,6 +193,7 @@ async function cfSearch(target: Target, o: SearchOptions): Promise<{ items: Pack
   if (index >= 10_000) return { items: [], more: false }
   const q = new URLSearchParams({ gameId: '432', classId: String(CF_CLASSES[o.type]), sortField: CF_SORT[o.sort], sortOrder: 'desc', index: String(index), pageSize: String(PAGE) })
   if (o.q) q.set('searchFilter', o.q)
+  if (o.author) q.set('authorId', o.author)
   if (o.type === 'mod') q.set('modLoaderType', String(CF_LOADERS[target.loader]))
   if (o.compatible) q.set('gameVersion', target.minecraft)
   if (o.category) {
@@ -205,11 +207,12 @@ async function cfSearch(target: Target, o: SearchOptions): Promise<{ items: Pack
   })
   return {
     more: data.length === PAGE && index + PAGE < 10_000,
-    items: data.map((m) => ({ platform: 'curseforge', id: String(m.id), slug: m.slug, name: m.name, description: m.summary, author: m.authors[0]?.name ?? '', icon: m.logo?.thumbnailUrl ?? null, downloads: m.downloadCount, updatedAt: m.dateModified, url: cfUrl(m), also: [] })),
+    items: data.map((m) => ({ platform: 'curseforge', id: String(m.id), slug: m.slug, name: m.name, description: m.summary, author: m.authors[0]?.name ?? '', authorId: m.authors[0] ? String(m.authors[0].id) : undefined, icon: m.logo?.thumbnailUrl ?? null, downloads: m.downloadCount, updatedAt: m.dateModified, url: cfUrl(m), also: [] })),
   }
 }
 
 export interface SearchOptions {
+  author?: string
   q: string
   type: PackEntryType
   sort: PackSort
@@ -281,7 +284,7 @@ export async function projectDetails(platform: PackPlatform, id: string): Promis
       downloads: p.downloads,
       updatedAt: p.updated,
       license: (p.license?.id && !p.license.id.startsWith('LicenseRef') ? p.license.id : p.license?.name) || null,
-      authors: members.map((m) => m.user.username),
+      authors: members.map((m) => ({ platform: 'modrinth', id: m.user.username, name: m.user.username })),
       categories: p.categories,
       gallery: [...p.gallery].sort((a, b) => Number(b.featured) - Number(a.featured)).map((g) => ({ url: g.raw_url ?? g.url, thumb: g.url, title: g.title, description: g.description || null })),
       links,
@@ -309,7 +312,7 @@ export async function projectDetails(platform: PackPlatform, id: string): Promis
     downloads: m.downloadCount,
     updatedAt: m.dateModified,
     license: null,
-    authors: m.authors.map((a) => a.name),
+    authors: m.authors.map((a) => ({ platform: 'curseforge', id: String(a.id), name: a.name })),
     categories: m.categories.map((c) => c.name),
     gallery: m.screenshots.map((s) => ({ url: s.url, thumb: s.thumbnailUrl || s.url, title: s.title, description: s.description || null })),
     links,

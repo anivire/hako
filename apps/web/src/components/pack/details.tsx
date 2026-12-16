@@ -1,6 +1,6 @@
 import { RiDownload2Fill, RiScales3Fill, RiTimeFill, RiAddFill, RiArrowDownSLine, RiArrowRightSLine, RiBookOpenFill, RiBugFill, RiCheckFill, RiCloseFill, RiCodeSSlashFill, RiDiscordFill, RiExternalLinkLine, RiGlobalFill, RiHeartFill, RiHistoryFill, RiImageFill, RiInformationFill, RiNodeTree, RiErrorWarningFill } from '@remixicon/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { type Pack, type PackDependency, type PackProjectDetails, type PackVersion, dependencyFor, requiredBy, satisfies } from '@hako/shared'
+import { type Pack, type PackAuthor, type PackDependency, type PackProjectDetails, type PackVersion, dependencyFor, requiredBy, satisfies } from '@hako/shared'
 import { Badge, Button, EmptyState, Segmented, Skeleton, Spinner, Switch, Tooltip, cn, toast } from '@hako/ui'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -145,7 +145,7 @@ function DependencyList({ pack, title, deps, onSelect, onAdd, busy }: { pack: Pa
   )
 }
 
-function Header({ project, pack, selection, action, onClose }: { project: PackProjectDetails; pack: Pack; selection: Selection; action: ReactNode; onClose?: () => void }) {
+function Header({ project, pack, selection, action, onClose, onAuthor }: { onAuthor?: (author: PackAuthor) => void; project: PackProjectDetails; pack: Catalog; selection: Selection; action: ReactNode; onClose?: () => void }) {
   const { t, i18n } = useTranslation()
   const compact = new Intl.NumberFormat(i18n.language, { notation: 'compact' })
   const full = new Intl.NumberFormat(i18n.language)
@@ -180,16 +180,22 @@ function Header({ project, pack, selection, action, onClose }: { project: PackPr
               <RiDownload2Fill className="size-4 text-accent" />
               {compact.format(project.downloads)}
             </span>
-            {project.authors.length ? <span className="truncate">· {project.authors.slice(0, 3).join(', ')}</span> : null}
+            {project.authors.slice(0, 3).map((author) => (
+              onAuthor ? (
+                <button key={author.id} type="button" className="min-w-0 cursor-pointer truncate underline underline-offset-2 hover:text-accent" onClick={() => onAuthor(author)}>
+                  {author.name}
+                </button>
+              ) : <span key={author.id} className="truncate">{author.name}</span>
+            ))}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {entry ? (
               <Badge size="sm" variant="success">
                 <RiCheckFill />
-                {t('packs.inPack')}
+                {t('serverId' in pack ? 'addons.installed' : 'packs.inPack')}
               </Badge>
             ) : null}
-            {entry ? <SideBadge side={entry.side} /> : project.side ? <SideBadge side={project.side} /> : null}
+            {entry?.side ? <SideBadge side={entry.side} /> : project.side ? <SideBadge side={project.side} /> : null}
             {project.categories.slice(0, 6).map((c) => (
               <Badge key={c} size="sm" variant="neutral" className="capitalize">
                 {c.replace(/-/g, ' ')}
@@ -238,16 +244,19 @@ function Header({ project, pack, selection, action, onClose }: { project: PackPr
   )
 }
 
-export function ProjectDetails({ pack, selection, onPack, onSelect, onClose }: { pack: Pack; selection: Selection; onPack: (pack: Pack) => void; onSelect: (selection: Selection) => void; onClose?: () => void }) {
+export function ProjectDetails({ pack, selection, onPack, onSelect, onClose, onAuthor }: { onAuthor?: (author: PackAuthor) => void; pack: Catalog; selection: Selection; onPack?: (pack: Pack) => void; onSelect: (selection: Selection) => void; onClose?: () => void }) {
   const { t } = useTranslation()
   const [tab, setTab] = useState<Tab>(selection.tab ?? 'about')
   const [viewing, setViewing] = useState<number | null>(null)
   const project = useQuery({ queryKey: ['pack-project', selection.platform, selection.id], queryFn: () => api.packProject(pack.id, selection.platform, selection.id), staleTime: 600_000 })
-  const versions = useQuery({ queryKey: ['pack-versions', pack.id, pack.minecraft, pack.loader, selection.platform, selection.id], queryFn: () => api.packVersions(pack.id, selection.platform, selection.id), staleTime: 600_000 })
+  const versions = useQuery({ queryKey: ['pack-versions', pack.id, pack.minecraft, pack.loader, selection.platform, selection.id], queryFn: () => api.packVersions(pack, selection.platform, selection.id), staleTime: 600_000 })
   const entry = pack.entries.find((e) => e.platform === selection.platform && e.projectId === selection.id)
   const add = useAddEntry(pack, onPack)
   const change = useMutation({
-    mutationFn: (versionId: string) => api.updatePackEntry(pack.id, entry!.id, { versionId }),
+    mutationFn: (versionId: string) => {
+      if (!entry || !('id' in entry)) throw new Error('PACK_ENTRY_NOT_FOUND')
+      return api.updatePackEntry(pack.id, entry.id, { versionId })
+    },
     onSuccess: onPack,
     onError: (e) => toast.error(errorMessage(e, t)),
   })
@@ -284,16 +293,17 @@ export function ProjectDetails({ pack, selection, onPack, onSelect, onClose }: {
         pack={pack}
         selection={selection}
         onClose={onClose}
+        onAuthor={onAuthor}
         action={
           entry ? null : (
-            <Button size="sm" variant="accent" loading={add.isPending && add.variables?.projectId === selection.id} disabled={versions.isSuccess && !used} onClick={() => add.mutate({ platform: selection.platform, projectId: selection.id })}>
+            <Button size="sm" variant="accent" loading={add.isPending && add.variables?.projectId === selection.id} disabled={(versions.isSuccess && !used) || ('serverId' in pack && (!pack.platforms.includes(selection.platform) || !used || used.manual))} onClick={() => add.mutate({ platform: selection.platform, projectId: selection.id })}>
               <RiAddFill />
-              {versions.isSuccess && !used ? t('packs.details.noCompatible') : t('packs.add')}
+              {versions.isSuccess && !used ? t('packs.details.noCompatible') : t('serverId' in pack ? 'addons.install' : 'packs.add')}
             </Button>
           )
         }
       />
-      {entry?.downloadUrl === null && !entry.uploaded ? <ManualUpload pack={pack} entry={entry} onPack={onPack} /> : null}
+      {entry && 'downloadUrl' in entry && entry.downloadUrl === null && !entry.uploaded && !('serverId' in pack) && onPack ? <ManualUpload pack={pack} entry={entry} onPack={onPack} /> : null}
       <Segmented size="sm" value={tab} onChange={setTab} options={tabs} className="flex w-full [&>button]:flex-1" />
       {tab === 'about' ? <RichText source={p.body || p.summary} format={p.format} /> : null}
       {tab === 'versions' ? (

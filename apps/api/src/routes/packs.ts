@@ -70,7 +70,8 @@ export const packRoutes = new Hono<AppEnv>()
     const q = c.req.query()
     const platforms = (q.platforms ?? 'modrinth,curseforge').split(',').filter((p): p is PackPlatform => (PACK_PLATFORMS as readonly string[]).includes(p))
     return c.json(
-      await search(target(c.req.param('id')), {
+      await search(target(c.req.param('id'), c.req.query()), {
+        author: platforms.length === 1 && (platforms[0] === 'modrinth' ? /^[a-zA-Z0-9_-]{1,64}$/.test(q.author ?? '') : /^\d{1,15}$/.test(q.author ?? '')) ? q.author : undefined,
         q: (q.q ?? '').slice(0, 200),
         type: oneOf(PACK_TYPES, q.type, 'mod'),
         sort: oneOf(PACK_SORTS, q.sort, 'relevance'),
