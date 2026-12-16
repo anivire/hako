@@ -5,6 +5,7 @@ import { app } from './app'
 import { db, now, runMigrations } from './db/client'
 import { invites, servers, users } from './db/schema'
 import { env } from './env'
+import { migrateLocalJars } from './packs/local'
 import { loadGames } from './games/registry'
 import { purgeExpiredSessions } from './lib/auth'
 import { hashPassword, randomToken } from './lib/crypto'
@@ -38,6 +39,7 @@ function mergeTerrariaServers() {
 }
 
 runMigrations()
+await migrateLocalJars()
 mergeTerrariaServers()
 purgeExpiredSessions()
 loadGames()

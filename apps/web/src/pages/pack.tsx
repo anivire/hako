@@ -1,55 +1,32 @@
-import { RiArrowLeftLine, RiArrowUpCircleFill, RiDownloadFill, RiFolderSettingsFill, RiHistoryFill, RiServerFill, RiSettings3Fill } from '@remixicon/react'
+import { RiDownloadFill, RiFolderSettingsFill, RiHistoryFill, RiRefreshLine, RiSettings3Fill } from '@remixicon/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PACK_TYPES, type Pack } from '@hako/shared'
-import { Alert, Button, Dialog, DialogContent, EmptyState, Skeleton, StatusDot, Tooltip, cn, toast } from '@hako/ui'
-import { type CSSProperties, startTransition, useCallback, useState, useSyncExternalStore } from 'react'
+import { Alert, Badge, Button, Dialog, DialogContent, EmptyState, Skeleton, Tooltip, cn, toast } from '@hako/ui'
+import { startTransition, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams } from 'react-router'
+import { useLocation, useParams } from 'react-router'
 import { Page } from '../components/app-shell'
-import { ColumnResizer, useColumnWidths } from '../components/column-resizer'
+import { CatalogColumns } from '../components/pack/catalog-columns'
 import { LoaderBadge, PackAvatar } from '../components/pack/bits'
-import { PackContents, type Selection } from '../components/pack/contents'
-import { ProjectDetails } from '../components/pack/details'
+import { LocalJarUpload, PackContents, type Selection } from '../components/pack/contents'
 import { RetargetDialog, ServersDialog, SettingsDialog, UpdatesDialog } from '../components/pack/dialogs'
 import { PackHistory } from '../components/pack/history'
 import { PackProblems, ProblemsLabel } from '../components/pack/problems'
-import { PackSearch } from '../components/pack/search'
 import { ServerFiles, UploadManager } from '../components/server/files'
-import { TLink } from '../components/transition-link'
 import { api, packScope } from '../lib/api'
 import { formatBytes } from '../lib/format'
 import { errorMessage, keys } from '../lib/queries'
-
-const WIDE = '(min-width: 110rem)'
-
-function useWide() {
-  return useSyncExternalStore(
-    (notify) => {
-      const query = window.matchMedia(WIDE)
-      query.addEventListener('change', notify)
-      return () => query.removeEventListener('change', notify)
-    },
-    () => window.matchMedia(WIDE).matches,
-  )
-}
 
 type Dialogs = 'updates' | 'retarget' | 'servers' | 'settings' | 'problems' | 'history' | 'files' | null
 
 const DRAWER = 'left-auto right-0 top-0 h-dvh max-h-dvh w-[min(100vw,40rem)] translate-x-0 translate-y-0 rounded-none animate-drawer'
 
-function Header({ pack, onDialog }: { pack: Pack; onDialog: (dialog: Dialogs) => void }) {
+function Header({ pack, onDialog, onPack }: { pack: Pack; onDialog: (dialog: Dialogs) => void; onPack: (pack: Pack) => void }) {
   const { t } = useTranslation()
   return (
     <div className="mb-4 flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-4">
-          <Tooltip content={t('packs.title')}>
-            <Button variant="ghost" size="icon" asChild>
-              <TLink to="/packs" aria-label={t('packs.title')}>
-                <RiArrowLeftLine />
-              </TLink>
-            </Button>
-          </Tooltip>
           <PackAvatar icon={pack.icon} size={72} />
           <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
             <h1 className="break-words text-2xl font-semibold tracking-tight">{pack.name}</h1>
@@ -104,11 +81,13 @@ function ExportButton({ pack }: { pack: Pack }) {
   )
 }
 
-function Actions({ pack, onDialog }: { pack: Pack; onDialog: (dialog: Dialogs) => void }) {
+function Actions({ pack, onDialog, onPack }: { pack: Pack; onDialog: (dialog: Dialogs) => void; onPack: (pack: Pack) => void }) {
   const { t } = useTranslation()
-  const outdated = pack.servers.some((s) => s.outdated)
+  const pending = pack.servers.filter((s) => s.outdated).length
+  const status = !pack.servers.length ? t('packs.servers.none') : pending ? t('packs.history.pending', { pending, total: pack.servers.length }) : t('packs.servers.synced')
   return (
     <div className="flex flex-wrap items-center gap-2">
+      <LocalJarUpload packId={pack.id} onPack={onPack} />
       <Button onClick={() => onDialog('problems')}>
         <ProblemsLabel problems={pack.problems} />
       </Button>

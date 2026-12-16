@@ -172,9 +172,11 @@ test('importing a server turns its mods into a pack and keeps the rest as overri
   const sha = (text: string) => createHash('sha1').update(text).digest('hex')
   const resolved = (projectId: string, fileName: string, text: string, deps: PackDependency[] = []) => ({ platform: 'modrinth' as const, projectId, slug: projectId, versionId: `v-${projectId}`, type: 'mod' as const, side: 'both' as const, name: projectId, version: '1', icon: null, url: null, fileName, size: text.length, sha1: sha(text), sha512: null, downloadUrl: 'https://cdn.modrinth.com/never', gameVersions: ['1.21.1'], loaders: ['fabric'], dependencies: deps })
   const id = await importServer(server, user, { loader: 'fabric', minecraft: '1.21.1' }, async () => new Map([[sha('api'), resolved('api', 'api.jar', 'api')], [sha('zoom'), resolved('zoom', 'zoom.jar', 'zoom', [dep('api')])]]))
-  assert.deepEqual(entriesOf(id).map((e) => `${e.projectId}:${e.side}:${e.explicit}`).sort(), ['api:both:false', 'zoom:client:true'])
+  assert.deepEqual(entriesOf(id).map((e) => `${e.name}:${e.side}:${e.explicit}`).sort(), ['api:both:false', 'unknown:server:true', 'zoom:client:true'])
   assert.equal(fs.readFileSync(path.join(dir, 'mods/api.jar'), 'utf8'), 'api')
-  assert.equal(fs.readFileSync(path.join(packTree(id), 'server-overrides/mods/unknown.jar'), 'utf8'), 'unknown')
+  const local = entriesOf(id).find((e) => e.platform === 'local')!
+  assert.equal(local.sha1, sha('unknown'))
+  assert.equal(fs.readFileSync((await import('./store')).jarFile(id, local.sha1), 'utf8'), 'unknown')
   assert.equal(fs.readFileSync(path.join(packTree(id), 'server-overrides/config/api.toml'), 'utf8'), 'x = 1')
   assert.equal(fs.readFileSync(path.join(packTree(id), 'client-overrides/options.txt'), 'utf8'), 'fov:90')
   assert.deepEqual((await packDiff(server, id)).added.length, 0)

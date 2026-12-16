@@ -466,7 +466,7 @@ export async function resolveEntry(platform: PackPlatform, projectId: string, ta
 
 export interface Candidate {
   id: number
-  platform: PackPlatform
+  platform: PackPlatform | 'local'
   projectId: string
   type: PackEntryType
   sha1: string
@@ -491,7 +491,7 @@ export async function newestVersions(entries: Candidate[], target: Target): Prom
       }
     }
   }
-  const rest = entries.filter((e) => !out.has(e.id))
+  const rest = entries.filter((e) => e.platform !== 'local' && !out.has(e.id))
   for (let i = 0; i < rest.length; i += 4) {
     await Promise.all(
       rest.slice(i, i + 4).map(async (e) => {

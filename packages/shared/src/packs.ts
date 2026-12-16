@@ -20,7 +20,7 @@ export interface PackDependency {
 
 export interface PackEntry {
   id: number
-  platform: PackPlatform
+  platform: PackPlatform | 'local'
   projectId: string
   slug: string
   versionId: string
@@ -278,7 +278,7 @@ export function packProblems(target: { minecraft: string; loader: PackLoader }, 
   const on = entries.filter((e) => e.enabled)
   const out: PackProblem[] = []
   for (const e of on) {
-    if (!versionFits(e.type, target, e)) out.push({ kind: 'version', entryId: e.id })
+    if (e.platform !== 'local' && !versionFits(e.type, target, e)) out.push({ kind: 'version', entryId: e.id })
     if (e.downloadUrl === null && !e.uploaded) out.push({ kind: 'manual', entryId: e.id })
     for (const d of e.dependencies) {
       if (d.kind === 'required' && !on.some((x) => x.id !== e.id && satisfies(x, d))) out.push({ kind: 'missing', entryId: e.id, dependency: dependencyFor(d, target.loader) })

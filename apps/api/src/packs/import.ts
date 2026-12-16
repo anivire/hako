@@ -12,7 +12,8 @@ import { curseforgeFingerprint } from '../lib/murmur2'
 import type { ServerRow } from '../runtime/instances'
 import { resolveInside } from '../services/files'
 import { type ResolvedEntry, identifyCurseforge, identifyFiles } from './catalog'
-import { type EntryRow, createPack, entriesOf, packTree } from './store'
+import { addLocalJar } from './local'
+import { type EntryRow, bump, createPack, entriesOf, packTree } from './store'
 import { linkable, placement } from './sync'
 
 const FOLDERS = [
@@ -93,6 +94,8 @@ export async function importServer(server: ServerRow, user: UserRow, target: { l
         await fs.mkdir(path.dirname(to), { recursive: true })
         await fs.rename(f.file, to)
       }
+    } else if (!r && /^(client\/)?mods\/.*\.jar(\.disabled)?$/i.test(f.rel)) {
+      await addLocalJar(id, path.basename(f.rel).replace(/\.disabled$/i, ''), f.client ? 'client' : 'server', f.file, f.enabled)
     } else if (!r && f.enabled) {
       const rel = f.rel.replace(/^client\//, '')
       const to = path.join(tree, f.client ? 'client-overrides' : 'server-overrides', rel)

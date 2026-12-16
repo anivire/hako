@@ -313,7 +313,7 @@ export function ProjectDetails({ pack, selection, onPack, onSelect, onClose }: {
             <div className="flex flex-col gap-1">
               <div className="px-2 text-xs font-medium uppercase tracking-wide text-subtle-foreground">{t('packs.details.dependents')}</div>
               {dependents.map((e) => (
-                <button key={e.id} type="button" className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => onSelect({ platform: e.platform, id: e.projectId })}>
+                <button key={e.id} type="button" className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => e.platform !== 'local' && onSelect({ platform: e.platform, id: e.projectId })}>
                   <ProjectIcon src={e.icon} type={e.type} className="size-6" />
                   <span className="truncate">{e.name}</span>
                 </button>

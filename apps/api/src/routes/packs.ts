@@ -76,8 +76,16 @@ export const packRoutes = new Hono<AppEnv>()
     )
   })
   .get('/:id/project/:platform/:project', async (c) => c.json(await projectDetails(platformOf(c.req.param('platform')), c.req.param('project'))))
-  .get('/:id/project/:platform/:project/versions', async (c) => c.json(await projectVersions(platformOf(c.req.param('platform')), c.req.param('project'), target(c.req.param('id')))))
+  .get('/:id/project/:platform/:project/versions', async (c) => c.json(await projectVersions(platformOf(c.req.param('platform')), c.req.param('project'), target(c.req.param('id'), c.req.query()))))
   .get('/:id/project/:platform/:project/versions/:version/changelog', async (c) => c.json({ changelog: await versionChangelog(platformOf(c.req.param('platform')), c.req.param('project'), c.req.param('version')) }))
+  .put('/:id/local', bodyLimit({ maxSize: MAX_JAR, onError: () => badRequest('FILE_TOO_LARGE') }), async (c) => {
+    const id = c.req.param('id')
+    const body = c.req.raw.body
+    if (!body) badRequest('PACK_BAD_JAR')
+    await addLocalJar(id, c.req.query('name') ?? '', 'server', body)
+    bump(id)
+    return c.json(toPack(id, c.get('user')))
+  })
   .post('/:id/entries', async (c) => {
     const input = await parseBody(c, packEntryAddSchema)
     const added = await addEntry(c.req.param('id'), input.platform, input.projectId, input.versionId)

@@ -4,12 +4,16 @@ import path from 'node:path'
 import type { PackDiff, PackSide } from '@hako/shared'
 import { parseProperties } from '@hako/shared'
 import { download } from '../addons/download'
-import { serverGame } from '../games/registry'
+import { eq } from 'drizzle-orm'
+import { db } from '../db/client'
+import { servers } from '../db/schema'
+import { requireGame, resolveVariables, serverGame } from '../games/registry'
 import { badRequest } from '../lib/http'
 import type { Progress } from '../lib/jobs'
 import type { ServerRow } from '../runtime/instances'
 import { resolveInside } from '../services/files'
-import { type EntryRow, type PackRow, entriesOf, jarFile, loadPack, packTree } from './store'
+import { addLocalJar } from './local'
+import { type EntryRow, type PackRow, bump, entriesOf, jarFile, loadPack, packTree } from './store'
 
 const MANIFEST = '.hako-pack.json'
 
@@ -118,18 +122,51 @@ async function plan(server: ServerRow, pack: PackRow) {
   const changedOverrides: Override[] = []
   for (const o of extra) if (recordedOverrides.get(o.path) !== o.sha1 || !(await exists(await resolveInside(server.id, o.path, false)))) changedOverrides.push(o)
   const keep = new Set(extra.map((o) => o.path))
-  const goneOverrides = (old?.overrides ?? []).filter((o) => !keep.has(o.path))
+  const goneOverrides = (old?.overrides ?? []).filter((o) => !keep.has(o.path) && !paths.has(o.path))
   return { want, fresh, stale, before, extra, changedOverrides, goneOverrides }
+}
+
+async function localFiles(server: ServerRow, packId: string) {
+  const manifest = await readManifest(server)
+  const managed = new Set([...(manifest?.files ?? []), ...(manifest?.overrides ?? [])].map((e) => e.path))
+  const entries = entriesOf(packId)
+  const files: string[] = []
+  for (const dir of ['mods', 'client/mods']) {
+    const root = await resolveInside(server.id, dir)
+    for (const file of await fs.readdir(root, { withFileTypes: true }).catch(() => [])) {
+      const relative = dir + '/' + file.name
+      if (!file.isFile() || !/\.jar$/i.test(file.name) || managed.has(relative)) continue
+      const hash = await sha1Of(path.join(root, file.name))
+      if (hash && !entries.some((e) => e.sha1 === hash)) files.push(relative)
+    }
+  }
+  return files
+}
+
+export async function importLocalFiles(server: ServerRow, packId: string) {
+  if (!linkable(server)) badRequest('PACK_SERVER_UNSUPPORTED')
+  const files = await localFiles(server, packId)
+  let changed = false
+  try {
+    for (const file of files) {
+      await addLocalJar(packId, path.posix.basename(file), file.startsWith('client/') ? 'client' : 'server', await resolveInside(server.id, file, false))
+      changed = true
+    }
+  } finally {
+    if (changed) bump(packId)
+  }
 }
 
 export async function packDiff(server: ServerRow, packId: string): Promise<PackDiff> {
   if (!linkable(server)) badRequest('PACK_SERVER_UNSUPPORTED')
   const pack = loadPack(packId)
   const p = await plan(server, pack)
+  const local = await localFiles(server, packId)
   const manual: string[] = []
   for (const w of p.want) if (w.entry.downloadUrl === null && !(w.sha1 && (await exists(jarFile(pack.id, w.sha1))))) manual.push(w.name)
   const keys = new Set(p.want.map((w) => w.key))
   return {
+    ...(local.length ? { local } : {}),
     added: p.fresh.filter((w) => !p.before.has(w.key)).map((w) => w.name),
     updated: p.fresh.filter((w) => p.before.has(w.key)).map((w) => w.name),
     removed: p.stale.filter((f) => !keys.has(f.key)).map((f) => f.name),

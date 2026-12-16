@@ -12,14 +12,15 @@ import { PlatformMark } from '../provider-icon'
 import { ProjectIcon, SideBadge, TYPE_ICONS } from './bits'
 
 export interface Selection {
-  platform: PackEntry['platform']
+  platform: Exclude<PackEntry['platform'], 'local'>
   id: string
   tab?: 'versions'
 }
 
 type Filter = 'all' | PackSide
-type Sort = 'name' | 'recent' | 'disabled'
-const SORT_LABELS = { name: 'packs.sortName', recent: 'packs.sortRecent', disabled: 'packs.sortDisabled' } as const
+type Sort = 'name' | 'recent' | 'disabled' | 'source'
+const SOURCE_ORDER = { modrinth: 0, curseforge: 1, local: 2 } satisfies Record<PackEntry['platform'], number>
+const SORT_LABELS = { name: 'packs.sortName', recent: 'packs.sortRecent', disabled: 'packs.sortDisabled', source: 'packs.sortSource' } as const
 
 interface Props {
   pack: Pack
@@ -143,11 +144,12 @@ const EntryRow = memo(function EntryRow({ packId, entry, onPack, onSelect, onRem
           <span className={cn('grid size-5 place-items-center rounded-full', picked ? 'bg-white text-accent' : 'shadow-[inset_0_0_0_2px_white]')}>{picked ? <RiCheckFill className="size-3.5" /> : null}</span>
         </span>
       </button>
-      <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center text-left" onClick={() => onSelect({ platform: entry.platform, id: entry.projectId })}>
+      <button type="button" className="flex min-w-0 flex-1 enabled:cursor-pointer items-center text-left" disabled={entry.platform === 'local'} onClick={() => entry.platform !== 'local' && onSelect({ platform: entry.platform, id: entry.projectId })}>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
+            {entry.platform === 'local' ? null : <PlatformMark id={entry.platform} />}
             <span className="truncate text-sm font-medium">{entry.name}</span>
-            <PlatformMark id={entry.platform} />
+            {entry.platform === 'local' ? <Badge size="sm" variant="neutral">{t('addons.localFile')}</Badge> : null}
             {entry.pinned ? (
               <Tooltip content={t('packs.pinHint')}>
                 <span className="inline-flex shrink-0"><RiPushpinFill className="size-3.5 shrink-0 text-accent" aria-label={t('packs.pinned')} /></span>
@@ -160,7 +162,7 @@ const EntryRow = memo(function EntryRow({ packId, entry, onPack, onSelect, onRem
             ) : null}
           </span>
           <span className="flex items-center gap-1.5 text-xs text-subtle-foreground">
-            <span className="min-w-0 max-w-[60%] shrink-0 truncate font-mono">{entry.version}</span>
+            <span className="min-w-0 truncate font-mono">{entry.platform === 'local' ? formatBytes(entry.size) : entry.version}</span>
             {childCount && collapsed ? <span className="shrink-0">· {t('packs.dependencies', { count: childCount })}</span> : null}
             {sharedWith ? <span className="min-w-0 truncate">· {t('packs.sharedWith', { count: sharedWith })}</span> : null}
           </span>
@@ -183,13 +185,15 @@ const EntryRow = memo(function EntryRow({ packId, entry, onPack, onSelect, onRem
               </a>
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem onSelect={() => action.mutate({ id: entry.id, patch: { pinned: !entry.pinned } })}>
-            <RiPushpinFill />
-            <span className="flex flex-col">
-              {entry.pinned ? t('packs.unpin') : t('packs.pin')}
-              <span className="text-xs font-normal text-muted-foreground">{entry.pinned ? t('packs.unpinHint') : t('packs.pinHint')}</span>
-            </span>
-          </DropdownMenuItem>
+          {entry.platform !== 'local' ? (
+            <DropdownMenuItem onSelect={() => action.mutate({ id: entry.id, patch: { pinned: !entry.pinned } })}>
+              <RiPushpinFill className="size-4 shrink-0" />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                {entry.pinned ? t('packs.unpin') : t('packs.pin')}
+                <span className="whitespace-normal text-xs font-normal leading-snug text-muted-foreground">{entry.pinned ? t('packs.unpinHint') : t('packs.pinHint')}</span>
+              </span>
+            </DropdownMenuItem>
+          ) : null}
           {!entry.explicit ? (
             <DropdownMenuItem onSelect={() => action.mutate({ id: entry.id, patch: { explicit: true } })}>
               <RiStarFill />
@@ -198,16 +202,24 @@ const EntryRow = memo(function EntryRow({ packId, entry, onPack, onSelect, onRem
           ) : null}
           {entry.type === 'mod' ? (
             <>
-              <DropdownMenuSeparator />
+              {entry.url || entry.platform !== 'local' || !entry.explicit ? <DropdownMenuSeparator className="bg-border/60" /> : null}
               <DropdownMenuLabel>{t('packs.sideLabel')}</DropdownMenuLabel>
-              {(['both', 'client', 'server'] as const).map((side) => (
-                <DropdownMenuItem key={side} disabled={entry.side === side} onSelect={() => action.mutate({ id: entry.id, patch: { side } })}>
-                  {t(`packs.side.${side}`)}
-                </DropdownMenuItem>
-              ))}
+              {(['both', 'client', 'server'] as const).map((side) => {
+                const Icon = SIDE_ICONS[side]
+                const selectedSide = entry.side === side
+                return (
+                  <DropdownMenuItem key={side} role="menuitemradio" aria-checked={selectedSide} onSelect={() => {
+                    if (!selectedSide) action.mutate({ id: entry.id, patch: { side } })
+                  }}>
+                    <Icon />
+                    <span className="flex-1">{t(`packs.side.${side}`)}</span>
+                    {selectedSide ? <RiCheckFill className="text-accent!" /> : null}
+                  </DropdownMenuItem>
+                )
+              })}
             </>
           ) : null}
-          <DropdownMenuSeparator />
+          {entry.type === 'mod' || entry.url || entry.platform !== 'local' || !entry.explicit ? <DropdownMenuSeparator className="bg-border/60" /> : null}
           <DropdownMenuItem className="text-danger [&_svg]:text-danger" onSelect={() => onRemove(entry)}>
             <RiDeleteBinFill />
             {t('common.delete')}
@@ -380,11 +392,41 @@ function Section({ type, entries, collapsed, onCollapse, children }: { type: Pac
 
 const SIDE_ICONS = { all: RiStackFill, both: RiArrowLeftRightFill, client: RiComputerFill, server: RiServerFill }
 
+export function LocalJarUpload({ packId, onPack }: { packId: string; onPack: (pack: Pack) => void }) {
+  const { t } = useTranslation()
+  const input = useRef<HTMLInputElement>(null)
+  const upload = useMutation({
+    mutationFn: (file: File) => api.addLocalJar(packId, file),
+    onSuccess: (next, file) => {
+      onPack(next)
+      toast.success(t('packs.localAdded', { name: file.name }))
+    },
+    onError: (e) => toast.error(errorMessage(e, t)),
+  })
+  return (
+    <>
+      <input ref={input} type="file" accept=".jar" hidden onChange={(event) => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        if (file) upload.mutate(file)
+      }} />
+      <Tooltip content={t('packs.uploadHint')}>
+        <Button loading={upload.isPending} onClick={() => input.current?.click()}>
+          <RiFileUploadFill />
+          {t('packs.uploadLocal')}
+        </Button>
+      </Tooltip>
+    </>
+  )
+}
+
 export const PackContents = memo(function PackContents({ pack, onPack, onSelect, selected }: Props) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
-  const [sort, setSort] = useState<Sort>('name')
+  const [source, setSource] = useState<PackEntry['platform'] | 'all'>('all')
+  const sourceLabels = { modrinth: 'Modrinth', curseforge: 'CurseForge', local: t('addons.localFile') }
+  const [sort, setSort] = useState<Sort>('recent')
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [removing, setRemoving] = useState<PackEntry[]>([])
   const [picked, setPicked] = useState<Set<number>>(new Set())
@@ -441,33 +483,56 @@ export const PackContents = memo(function PackContents({ pack, onPack, onSelect,
   return (
     <div className="group/list flex flex-col gap-3" data-picking={chosen.length > 0}>
       <div className="@container flex flex-wrap items-center gap-2 lg:sticky lg:top-0 lg:z-10 lg:bg-background lg:pb-1 lg:after:pointer-events-none lg:after:absolute lg:after:inset-x-0 lg:after:top-full lg:after:h-4 lg:after:bg-linear-to-b lg:after:from-background lg:after:to-transparent">
-        <div className="relative min-w-40 flex-1">
+        <div className="relative min-w-0 basis-full @[24rem]:flex-1">
           <RiSearchFill className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-subtle-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('packs.filter')} className="h-8 pl-9" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('packs.filter')} className="pl-9" />
         </div>
-        <Segmented size="sm" value={filter} onChange={setFilter} options={(['all', 'both', 'client', 'server'] as const).map((f) => {
-            const Icon = SIDE_ICONS[f]
-            const label = f === 'all' ? t('packs.all') : t(`packs.side.${f}`)
-            return { value: f, label: <span className="sr-only whitespace-nowrap @xl:not-sr-only">{label}</span>, title: label, icon: <Icon /> }
-          })} />
-        <DropdownMenu>
-          <Tooltip content={`${t('packs.search.sort')}: ${t(SORT_LABELS[sort])}`}>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={`${t('packs.search.sort')}: ${t(SORT_LABELS[sort])}`}>
-                <RiSortDesc />
-              </Button>
-            </DropdownMenuTrigger>
-          </Tooltip>
-          <DropdownMenuContent>
-            <DropdownMenuLabel>{t('packs.search.sort')}</DropdownMenuLabel>
-            {(Object.keys(SORT_LABELS) as Sort[]).map((value) => (
-              <DropdownMenuItem key={value} onSelect={() => setSort(value)}>
-                {t(SORT_LABELS[value])}
-                {sort === value ? <RiCheckFill className="ml-auto text-accent!" /> : null}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 @[24rem]:flex-none">
+          <Segmented size="sm" value={filter} onChange={setFilter} options={(['all', 'both', 'client', 'server'] as const).map((f) => {
+              const Icon = SIDE_ICONS[f]
+              const label = f === 'all' ? t('packs.all') : t(`packs.side.${f}`)
+              return { value: f, label: <span className="sr-only whitespace-nowrap @xl:not-sr-only">{label}</span>, title: label, icon: <Icon /> }
+            })} />
+          <div className="flex shrink-0 items-center gap-2">
+            <DropdownMenu>
+              <Tooltip content={`${t('packs.sourceFilter')}: ${source === 'all' ? t('packs.all') : sourceLabels[source]}`}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={`${t('packs.sourceFilter')}: ${source === 'all' ? t('packs.all') : sourceLabels[source]}`}>
+                    {source === 'all' ? <RiStackFill /> : source === 'local' ? <RiFileTextFill /> : <PlatformMark id={source} className="size-4" />}
+                  </Button>
+                </DropdownMenuTrigger>
+              </Tooltip>
+              <DropdownMenuContent>
+                <DropdownMenuLabel>{t('packs.sourceFilter')}</DropdownMenuLabel>
+                {(['all', 'modrinth', 'curseforge', 'local'] as const).map((value) => (
+                  <DropdownMenuItem key={value} onSelect={() => setSource(value)}>
+                    {value === 'all' ? <RiStackFill /> : value === 'local' ? <RiFileTextFill /> : <PlatformMark id={value} className="size-4" />}
+                    {value === 'all' ? t('packs.all') : sourceLabels[value]}
+                    {source === value ? <RiCheckFill className="ml-auto text-accent!" /> : null}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <DropdownMenu>
+              <Tooltip content={`${t('packs.search.sort')}: ${t(SORT_LABELS[sort])}`}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={`${t('packs.search.sort')}: ${t(SORT_LABELS[sort])}`}>
+                    <RiSortDesc />
+                  </Button>
+                </DropdownMenuTrigger>
+              </Tooltip>
+              <DropdownMenuContent>
+                <DropdownMenuLabel>{t('packs.search.sort')}</DropdownMenuLabel>
+                {(Object.keys(SORT_LABELS) as Sort[]).map((value) => (
+                  <DropdownMenuItem key={value} onSelect={() => setSort(value)}>
+                    {t(SORT_LABELS[value])}
+                    {sort === value ? <RiCheckFill className="ml-auto text-accent!" /> : null}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
       </div>
       {groups.map(({ type, all, nodes, flat }) => (
         <Section key={type} type={type} entries={all} collapsed={hidden.has(type)} onCollapse={() => toggle(type)}>

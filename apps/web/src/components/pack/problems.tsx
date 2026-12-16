@@ -106,7 +106,7 @@ export function PackProblems({ pack, onPack, onOpen, selected }: { pack: Pack; o
               return (
                 <div key={`${p.entryId}-${i}`} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-2.5 py-2 hover:bg-muted', selected?.platform === entry.platform && selected.id === entry.projectId && 'bg-muted')}>
                   <ProjectIcon src={entry.icon} type={entry.type} className="size-9" />
-                  <button type="button" className="min-w-[14rem] flex-1 cursor-pointer text-left" onClick={() => onOpen({ platform: entry.platform, id: entry.projectId })}>
+                  <button type="button" className="min-w-[14rem] flex-1 cursor-pointer text-left" onClick={() => entry.platform !== 'local' && onOpen({ platform: entry.platform, id: entry.projectId })}>
                     <span className="block truncate text-sm font-medium">{entry.name}</span>
                     <span className="block text-[0.8125rem] text-muted-foreground">{problemText(p, byId, t)}</span>
                   </button>
@@ -118,7 +118,7 @@ export function PackProblems({ pack, onPack, onOpen, selected }: { pack: Pack; o
                       </Button>
                     ) : null}
                     {p.kind === 'version' || p.kind === 'incompatible' ? (
-                      <Button size="sm" variant="secondary" onClick={() => onOpen({ platform: entry.platform, id: entry.projectId, tab: 'versions' })}>
+                      <Button size="sm" variant="secondary" onClick={() => entry.platform !== 'local' && onOpen({ platform: entry.platform, id: entry.projectId, tab: 'versions' })}>
                         {t('packs.problems.pickVersion')}
                       </Button>
                     ) : null}

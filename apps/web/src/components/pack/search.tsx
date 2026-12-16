@@ -154,9 +154,13 @@ export const PackSearch = memo(function PackSearch({ pack, onPack, onSelect, sel
       ) : (
         <>
           <Card className="flex flex-col p-1.5">
-            {items.map((p) => (
-              <SearchRow key={`${p.platform}:${p.id}`} p={p} type={type} have={Boolean(inPack(pack, p))} active={selected?.platform === p.platform && selected.id === p.id} busy={add.isPending && add.variables?.projectId === p.id} onSelect={onSelect} onAdd={add.mutate} />
-            ))}
+            {items.map((p) => {
+              const entry = inPack(pack, p)
+              const installed = local && entry && entry.platform !== 'local' ? { platform: entry.platform, id: entry.projectId } : undefined
+              return (
+                <SearchRow installed={installed} local={local} key={`${p.platform}:${p.id}`} p={p} type={type} have={Boolean(entry)} active={selected?.platform === p.platform && selected.id === p.id} busy={add.isPending && add.variables?.projectId === p.id} onSelect={onSelect} onAdd={add.mutate} onAuthor={onAuthor} />
+              )
+            })}
           </Card>
           {search.hasNextPage ? (
             <Button variant="ghost" loading={search.isFetchingNextPage} onClick={() => void search.fetchNextPage()}>
@@ -168,3 +172,80 @@ export const PackSearch = memo(function PackSearch({ pack, onPack, onSelect, sel
     </div>
   )
 })
+
+export function AuthorPanel({ pack, onPack, author, onClose, onSelect, selected }: { pack: Catalog; onPack?: (pack: Pack) => void; author: PackAuthor; onClose: () => void; onSelect: (selection: Selection) => void; selected: Selection | null }) {
+  const { t } = useTranslation()
+  const local = 'serverId' in pack
+  const type: PackEntryType = 'mod'
+  const params = { q: '', author: author.id, type, sort: 'downloads' as PackSort, category: '', compatible: true, platforms: [author.platform] }
+  const search = useInfiniteQuery({
+    queryKey: ['pack-search', pack.id, pack.minecraft, pack.loader, params],
+    queryFn: ({ pageParam }) => api.searchPack(pack, { ...params, page: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (last.more ? pages.length : undefined),
+    staleTime: 300_000,
+  })
+  const add = useAddEntry(pack, onPack)
+  const items = search.data?.pages.flatMap((p) => p.items) ?? []
+  return (
+    <Card className="flex min-h-0 flex-col overflow-hidden p-1.5">
+      <div className="flex shrink-0 items-center gap-2.5 px-2.5 py-2">
+        <PlatformMark id={author.platform} className="size-4 shrink-0" />
+        <span className="min-w-0 truncate text-sm font-semibold">
+          <span className="font-normal text-muted-foreground">{t('packs.search.byAuthor')}</span> {author.name}
+        </span>
+        {items.length ? (
+          <Badge size="sm" variant="neutral">
+            {items.length}
+            {search.hasNextPage ? '+' : ''}
+          </Badge>
+        ) : null}
+        <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={t('common.close')} onClick={onClose}>
+          <RiCloseFill />
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-col overflow-y-auto overscroll-contain scrollbar-none">
+        {search.isPending ? (
+          Array.from({ length: 3 }, (_, i) => (
+            <div key={i} className="flex items-start gap-3 px-2.5 py-2.5">
+              <Skeleton className="size-10" />
+              <div className="flex flex-1 flex-col gap-1.5">
+                <Skeleton className="h-3.5 w-1/3" />
+                <Skeleton className="h-3 w-3/4" />
+              </div>
+            </div>
+          ))
+        ) : search.error ? (
+          <p className="px-2.5 py-2 text-sm text-muted-foreground">{errorMessage(search.error, t)}</p>
+        ) : !items.length ? (
+          <p className="px-2.5 py-2 text-sm text-muted-foreground">{t('packs.search.nothing')}</p>
+        ) : (
+          items.map((p) => {
+            const entry = inPack(pack, p)
+            const installed = local && entry && entry.platform !== 'local' ? { platform: entry.platform, id: entry.projectId } : undefined
+            return (
+              <SearchRow
+                key={`${p.platform}:${p.id}`}
+                installed={installed}
+                local={local}
+                p={p}
+                type={type}
+                have={Boolean(entry)}
+                active={selected?.platform === p.platform && selected.id === p.id}
+                busy={add.isPending && add.variables?.projectId === p.id}
+                onSelect={onSelect}
+                onAdd={add.mutate}
+                onAuthor={() => {}}
+              />
+            )
+          })
+        )}
+        {search.hasNextPage ? (
+          <Button variant="ghost" loading={search.isFetchingNextPage} onClick={() => void search.fetchNextPage()}>
+            {t('packs.search.more')}
+          </Button>
+        ) : null}
+      </div>
+    </Card>
+  )
+}

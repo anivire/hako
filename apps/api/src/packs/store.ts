@@ -164,6 +164,7 @@ export async function updateEntry(id: string, entryId: number, patch: { enabled?
   const row = entryOf(id, entryId)
   const { versionId, ...flags } = patch
   if (versionId && versionId !== row.versionId) {
+    if (row.platform === 'local') badRequest('PACK_ENTRY_NOT_FOUND')
     const resolved = await resolveEntry(row.platform, row.projectId, target(pack), versionId)
     db.update(packEntries).set({ ...values(resolved), ...flags }).where(eq(packEntries.id, row.id)).run()
     await addMissingDependencies(pack, [resolved])
@@ -208,7 +209,7 @@ export async function uploadJar(id: string, entryId: number, body: ReadableStrea
 
 export async function packUpdates(id: string): Promise<PackUpdate[]> {
   const pack = loadPack(id)
-  const rows = entriesOf(id).filter((e) => !e.pinned)
+  const rows = entriesOf(id).filter((e) => !e.pinned && e.platform !== 'local')
   const found = await newestVersions(rows, target(pack))
   return rows.flatMap((e) => {
     const next = found.get(e.id)
@@ -226,7 +227,7 @@ async function moveTo(pack: PackRow, rows: EntryRow[], versions: Map<number, str
     await Promise.all(
       rows.slice(i, i + 4).map(async (e) => {
         const versionId = versions.get(e.id)
-        if (!versionId || versionId === e.versionId) return
+        if (e.platform === 'local' || !versionId || versionId === e.versionId) return
         try {
           const resolved = await resolveEntry(e.platform, e.projectId, to, versionId)
           db.update(packEntries).set(values(resolved)).where(eq(packEntries.id, e.id)).run()
@@ -255,7 +256,7 @@ export async function applyUpdates(id: string, ids: number[], progress: Progress
 
 export async function retarget(id: string, to: Target & { loaderVersion?: string | null }, apply: boolean, progress: Progress = () => {}): Promise<PackRetargetChange[]> {
   const pack = loadPack(id)
-  const rows = entriesOf(id)
+  const rows = entriesOf(id).filter((e) => e.platform !== 'local')
   const found = await newestVersions(rows, to)
   const changes = rows.map((e) => ({ entryId: e.id, from: e.version, to: found.get(e.id)?.version ?? null }))
   if (!apply) return changes

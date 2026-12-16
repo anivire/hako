@@ -132,21 +132,26 @@ export async function addonTarget(server: ServerRow): Promise<{ loader: string; 
 export async function addonsOverview(server: ServerRow): Promise<AddonsOverview> {
   const m = managed(server)
   if (m) return { sources: [{ id: m.source.id, name: m.source.name, versions: false, updates: m.source.updatable }], entries: await m.source.list(server, m.ctx), modpack: false, pack: false, shared: null, loader: null, gameVersion: null }
-  const { prepared, files, known } = await load(server)
+  const { prepared, files, known, synced } = await load(server)
   const entries: AddonEntry[] = files.map((f) => {
     const k = known.get(f.sha1)
+    const item = synced.get(f.path)
+    const [platform, projectId] = item?.key?.split(':') ?? []
+    const local = platform === 'local'
     return {
+      fromPack: Boolean(item || k?.pack),
+      side: item?.side,
       path: f.path,
       fileName: f.fileName,
       size: f.size,
       enabled: f.enabled,
-      source: k?.source.id ?? null,
-      projectId: k?.info.projectId ?? null,
+      source: local ? null : platform ?? k?.source.id ?? null,
+      projectId: local ? null : projectId ?? k?.info.projectId ?? null,
       versionId: k?.info.versionId ?? null,
-      name: k?.info.name ?? f.fileName.replace(/\.jar$/i, ''),
+      name: item?.name ?? k?.info.name ?? f.fileName.replace(/\.jar$/i, ''),
       version: k?.info.version ?? null,
       icon: k?.info.icon ?? null,
-      url: k?.info.url ?? null,
+      url: platform && platform !== k?.source.id ? null : k?.info.url ?? null,
       addedAt: new Date(f.mtime).toISOString(),
     }
   })

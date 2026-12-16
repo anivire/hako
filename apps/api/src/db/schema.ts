@@ -107,7 +107,7 @@ export interface PackSnapshot {
 export const packEntries = sqliteTable('pack_entries', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   packId: text('pack_id').notNull().references(() => packs.id, { onDelete: 'cascade' }),
-  platform: text('platform').$type<PackPlatform>().notNull(),
+  platform: text('platform').$type<PackPlatform | 'local'>().notNull(),
   projectId: text('project_id').notNull(),
   slug: text('slug').notNull(),
   versionId: text('version_id').notNull(),

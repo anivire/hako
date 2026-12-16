@@ -76,14 +76,20 @@ function InstalledRow({ server, entry, update, onChanged, locked }: { server: Se
               {t(`addons.side.${entry.side}`)}
             </Badge>
           ) : null}
-          {!entry.url && !entry.source ? (
+          {entry.source === 'modrinth' || entry.source === 'curseforge' ? (
             <Badge variant="neutral" size="sm">
-              {t('addons.manual')}
+              <PlatformMark id={entry.source} />
+              {t(`packs.platforms.${entry.source}`)}
+            </Badge>
+          ) : !entry.source ? (
+            <Badge variant="neutral" size="sm">
+              {t('addons.localFile')}
             </Badge>
           ) : null}
           <span className="min-w-0 truncate font-mono text-xs text-subtle-foreground">{entry.fileName}</span>
         </div>
       </div>
+      {locked && !entry.enabled ? <Badge variant="neutral">{t('addons.disabledMod')}</Badge> : null}
       {locked ? null : (
         <div className="flex shrink-0 items-center gap-1">
           {update ? (
