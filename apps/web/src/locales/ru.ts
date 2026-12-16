@@ -197,7 +197,7 @@ export const ru = {
     userHasServers: 'Сначала удалите серверы этого пользователя',
     deleteSelf: 'Нельзя удалить себя',
     curseforgeKeyMissing: 'Для CurseForge нужен CURSEFORGE_API_KEY в настройках панели',
-    curseforgeKeyInvalid: 'CurseForge не принял ключ API',
+    curseforgeKeyInvalid: 'CurseForge не принял ключ API: проверьте его в админке, в разделе «Провайдеры»',
   },
   servers: {
     batch: {

@@ -199,7 +199,7 @@ export const en: Messages = {
     userHasServers: 'Delete this user’s servers first',
     deleteSelf: 'You cannot delete yourself',
     curseforgeKeyMissing: 'CurseForge needs CURSEFORGE_API_KEY in the panel settings',
-    curseforgeKeyInvalid: 'CurseForge rejected the API key',
+    curseforgeKeyInvalid: 'CurseForge rejected the API key: check it under Admin → Providers',
   },
   servers: {
     batch: {
