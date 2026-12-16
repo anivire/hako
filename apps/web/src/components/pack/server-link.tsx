@@ -1,6 +1,6 @@
 import { RiEditFill, RiLinkUnlinkM, RiRefreshLine, RiStackFill } from '@remixicon/react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { JobInfo, Server } from '@hako/shared'
+import type { Server } from '@hako/shared'
 import { Alert, Button, toast } from '@hako/ui'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -70,35 +70,39 @@ export function PackImport({ server }: { server: Server }) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const navigate = useNavigate()
-  const [job, setJob] = useState<JobInfo | null>(null)
   const run = useMutation({
-    mutationFn: () => runJob<{ server: Server; packId: string }>(api.importPack(server.id), setJob),
+    mutationFn: () => {
+      const id = toast.loading(<JobProgress job={null} />)
+      return runJob<{ server: Server; packId: string }>(api.importPack(server.id), (job) => toast.loading(<JobProgress job={job} />, { id })).then(
+        (result) => {
+          toast.success(t('packs.import.done'), { id })
+          return result
+        },
+        (e: unknown) => {
+          toast.error(errorMessage(e, t), { id })
+          throw e
+        },
+      )
+    },
     onSuccess: ({ server: next, packId }) => {
       client.setQueryData(keys.server(server.id), next)
       void client.invalidateQueries({ queryKey: keys.packs })
       void client.invalidateQueries({ queryKey: keys.addons(server.id) })
       navigate(`/packs/${packId}`)
     },
-    onError: (e) => toast.error(errorMessage(e, t)),
   })
   return (
     <Alert
       icon={<RiStackFill />}
       title={t('packs.import.title')}
       action={
-        <Button size="sm" loading={run.isPending} onClick={() => run.mutate()}>
+        <Button size="sm" disabled={run.isPending} onClick={() => run.mutate()}>
           <RiEditFill />
           {t('packs.import.button')}
         </Button>
       }
     >
-      {run.isPending ? (
-        <div className="mt-2">
-          <JobProgress job={job} />
-        </div>
-      ) : (
-        t('packs.import.hint')
-      )}
+      {t('packs.import.hint')}
     </Alert>
   )
 }

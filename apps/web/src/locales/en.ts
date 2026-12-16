@@ -1086,6 +1086,7 @@ export const en: Messages = {
       title: 'Edit in the modpack builder',
       hint: 'The server mods become a modpack: versions, dependencies and updates in one place, configs move to overrides. Nothing on the server is lost',
       button: 'Open in the builder',
+      done: 'Modpack created',
       working: 'Matching mods on Modrinth, this can take a minute…',
     },
     link: {
