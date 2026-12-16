@@ -1,6 +1,6 @@
 import { RiDownload2Fill, RiScales3Fill, RiTimeFill, RiAddFill, RiArrowDownSLine, RiArrowRightSLine, RiBookOpenFill, RiBugFill, RiCheckFill, RiCloseFill, RiCodeSSlashFill, RiDiscordFill, RiExternalLinkLine, RiGlobalFill, RiHeartFill, RiHistoryFill, RiImageFill, RiInformationFill, RiNodeTree } from '@remixicon/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { type Pack, type PackDependency, type PackProjectDetails, type PackVersion, requiredBy, satisfies } from '@hako/shared'
+import { type Pack, type PackDependency, type PackProjectDetails, type PackVersion, dependencyFor, requiredBy, satisfies } from '@hako/shared'
 import { Badge, Button, EmptyState, Segmented, Skeleton, Spinner, Switch, cn, toast } from '@hako/ui'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -246,7 +246,7 @@ export function ProjectDetails({ pack, selection, onPack, onSelect, onClose }: {
   if (project.error) return <EmptyState title={errorMessage(project.error, t)} />
   const p = project.data
   const used = versions.data?.find((v) => v.id === entry?.versionId) ?? versions.data?.find((v) => v.compatible && v.channel === 'release') ?? versions.data?.find((v) => v.compatible)
-  const deps = entry?.dependencies ?? used?.dependencies ?? []
+  const deps = (entry?.dependencies ?? used?.dependencies ?? []).map((d) => dependencyFor(d, pack.loader))
   const dependents = entry ? requiredBy(pack.entries, entry) : []
   const busyVersion = change.isPending ? (change.variables ?? null) : add.isPending && add.variables?.projectId === selection.id ? (add.variables.versionId ?? null) : null
   const busyDep = add.isPending ? (add.variables?.projectId ?? null) : null

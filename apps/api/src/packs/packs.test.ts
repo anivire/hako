@@ -67,6 +67,16 @@ test('pack problems name missing, clashing, outdated, duplicated and manual entr
   assert.deepEqual(quilt, [])
 })
 
+test('on NeoForge a Fabric API dependency is met by Forgified Fabric API', async () => {
+  const { packProblems } = await import('@hako/shared')
+  const target = { minecraft: '1.21.1', loader: 'neoforge' as const }
+  const fabricMod = entry(1, 'lambdynamiclights', { loaders: ['neoforge'], dependencies: [{ platform: 'modrinth', projectId: 'P7dR8mSH', slug: 'fabric-api', name: 'Fabric API', kind: 'required' }] })
+  const missing = packProblems(target, [fabricMod])
+  assert.equal(missing.length, 1)
+  assert.equal(missing[0]!.kind === 'missing' && missing[0]!.dependency.slug, 'forgified-fabric-api')
+  assert.deepEqual(packProblems(target, [fabricMod, entry(2, 'Aqlf1Shp', { slug: 'forgified-fabric-api', loaders: ['neoforge'] })]), [])
+})
+
 test('search results from both platforms merge by slug', async () => {
   const { mergeResults } = await import('./catalog')
   const item = (platform: 'modrinth' | 'curseforge', id: string, slug: string, name = slug) => ({ platform, id, slug, name, description: '', author: '', icon: null, downloads: 0, updatedAt: null, url: `https://${platform}/${slug}`, also: [] })

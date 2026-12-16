@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import type { Pack, PackEntry, PackEntryType, PackLoader, PackPlatform, PackRetargetChange, PackSummary, PackUpdate } from '@hako/shared'
-import { PACK_TYPES, packProblems, satisfies } from '@hako/shared'
+import { PACK_TYPES, dependencyFor, packProblems, satisfies } from '@hako/shared'
 import { db, now } from '../db/client'
 import { packEntries, packs, servers, users } from '../db/schema'
 import { env } from '../env'
@@ -126,7 +126,7 @@ async function addMissingDependencies(pack: PackRow, from: ResolvedEntry[]): Pro
   const have = entriesOf(pack.id)
   const queue = from.flatMap((r) => r.dependencies.filter((d) => d.kind === 'required'))
   while (queue.length) {
-    const dep = queue.shift()!
+    const dep = dependencyFor(queue.shift()!, pack.loader)
     if (have.some((e) => satisfies(e, dep))) continue
     try {
       const resolved = await resolveEntry(dep.platform, dep.projectId, target(pack))

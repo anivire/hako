@@ -245,8 +245,15 @@ export function versionFits(type: PackEntryType, target: { minecraft: string; lo
 
 type GraphEntry = Pick<PackEntry, 'id' | 'platform' | 'projectId' | 'slug' | 'enabled' | 'explicit' | 'dependencies'>
 
+const FORGIFIED_FABRIC_API = { platform: 'modrinth', projectId: 'Aqlf1Shp', slug: 'forgified-fabric-api', name: 'Forgified Fabric API' } as const
+
 export function satisfies(entry: Pick<PackEntry, 'platform' | 'projectId' | 'slug'>, dep: Pick<PackDependency, 'platform' | 'projectId' | 'slug'>): boolean {
+  if (dep.slug === 'fabric-api' && entry.slug === FORGIFIED_FABRIC_API.slug) return true
   return (entry.platform === dep.platform && entry.projectId === dep.projectId) || (Boolean(dep.slug) && entry.slug === dep.slug)
+}
+
+export function dependencyFor(dep: PackDependency, loader: PackLoader): PackDependency {
+  return dep.slug === 'fabric-api' && (loader === 'neoforge' || loader === 'forge') ? { ...FORGIFIED_FABRIC_API, kind: dep.kind } : dep
 }
 
 export function requiredBy<T extends GraphEntry>(entries: T[], target: T): T[] {
@@ -274,7 +281,7 @@ export function packProblems(target: { minecraft: string; loader: PackLoader }, 
     if (!versionFits(e.type, target, e)) out.push({ kind: 'version', entryId: e.id })
     if (e.downloadUrl === null && !e.uploaded) out.push({ kind: 'manual', entryId: e.id })
     for (const d of e.dependencies) {
-      if (d.kind === 'required' && !on.some((x) => x.id !== e.id && satisfies(x, d))) out.push({ kind: 'missing', entryId: e.id, dependency: d })
+      if (d.kind === 'required' && !on.some((x) => x.id !== e.id && satisfies(x, d))) out.push({ kind: 'missing', entryId: e.id, dependency: dependencyFor(d, target.loader) })
       if (d.kind === 'incompatible') {
         const other = on.find((x) => x.id !== e.id && satisfies(x, d))
         if (other) out.push({ kind: 'incompatible', entryId: e.id, otherId: other.id })
