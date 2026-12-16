@@ -1,17 +1,19 @@
-import { RiAddFill, RiDownloadCloud2Fill, RiHardDrive3Fill, RiLayoutGridFill, RiLinkM, RiListUnordered, RiPulseFill, RiGroupFill, RiArrowDownLine, RiArrowUpLine, RiArrowUpDownLine, RiPieChart2Fill, RiSearchFill } from '@remixicon/react'
-import { useQueries, useQuery } from '@tanstack/react-query'
-import type { GameTemplate, QuickStats, Server } from '@hako/shared'
-import { Button, Card, EmptyState, Input, Mascot, Segmented, Select, Skeleton, Tooltip, cn } from '@hako/ui'
+import { RiArrowRightUpLine, RiCheckFill, RiDeleteBinFill, RiPlayFill, RiRestartLine, RiStopFill, RiAddFill, RiDownloadCloud2Fill, RiHardDrive3Fill, RiLayoutGridFill, RiLinkM, RiListUnordered, RiPulseFill, RiGroupFill, RiArrowDownLine, RiArrowUpLine, RiArrowUpDownLine, RiPieChart2Fill, RiSearchFill } from '@remixicon/react'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { GameTemplate, PowerAction, QuickStats, Server } from '@hako/shared'
+import { Button, Card, EmptyState, Input, Mascot, Segmented, Select, Skeleton, Tooltip, cn, toast } from '@hako/ui'
 import { Fragment, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
-import { TLink } from '../components/transition-link'
+import { TLink, useTransitionNavigate } from '../components/transition-link'
 import { Page, PageHeader } from '../components/app-shell'
 import { GameIcon, ServerAvatar, variantOption } from '../components/game-icon'
 import { StatusBadge, serverAddress } from '../components/server-bits'
+import { can } from '../lib/access'
 import { api } from '../lib/api'
+import { ask } from '../lib/confirm'
 import { useText } from '../lib/i18n'
-import { keys, useGames, useUser } from '../lib/queries'
+import { errorMessage, keys, useGames, useUser } from '../lib/queries'
 import { readStorage, writeStorage } from '../lib/storage'
 import { formatBytes } from '../lib/format'
 import { ServerSummary } from './server'
@@ -33,6 +35,124 @@ function UpdateMark({ server }: { server: Server }) {
     <Tooltip content={t('server.updatesAvailable')}>
       <RiDownloadCloud2Fill className="size-4 shrink-0 text-accent" aria-label={t('server.updatesAvailable')} />
     </Tooltip>
+  )
+}
+
+type Pick = { on: boolean; toggle: () => void }
+
+function Tile({ to, pick, className, children }: { to: string; pick: Pick; className?: string; children: ReactNode }) {
+  const navigate = useTransitionNavigate()
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={pick.on}
+      onClick={pick.toggle}
+      onDoubleClick={() => navigate(to)}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== ' ' && e.key !== 'Enter')) return
+        e.preventDefault()
+        pick.toggle()
+      }}
+      className={cn('relative cursor-pointer select-none rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+    >
+      {children}
+    </div>
+  )
+}
+
+function TileEnd({ to, on }: { to: string; on: boolean }) {
+  const { t } = useTranslation()
+  if (on)
+    return (
+      <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground animate-pop">
+        <RiCheckFill className="size-4" />
+      </span>
+    )
+  return (
+    <Tooltip content={t('servers.batch.open')}>
+      <TLink
+        to={to}
+        aria-label={t('servers.batch.open')}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        className="-ml-1.5 grid size-6 w-0 shrink-0 place-items-center overflow-hidden rounded-full bg-foreground/[0.07] text-muted-foreground opacity-0 outline-none transition-[width,margin,opacity,background-color,color] duration-200 hover:bg-accent hover:text-accent-foreground focus-visible:ml-0 focus-visible:w-6 focus-visible:opacity-100 group-hover:ml-0 group-hover:w-6 group-hover:opacity-100 [@media(hover:none)]:ml-0 [@media(hover:none)]:w-6 [@media(hover:none)]:opacity-100"
+      >
+        <RiArrowRightUpLine className="size-4 shrink-0" />
+      </TLink>
+    </Tooltip>
+  )
+}
+
+type BatchAction = PowerAction | 'delete'
+
+const BATCH: { action: BatchAction; icon: ReactNode; fits: (s: Server) => boolean }[] = [
+  { action: 'start', icon: <RiPlayFill />, fits: (s) => s.status === 'offline' && can(s, 'power') },
+  { action: 'stop', icon: <RiStopFill />, fits: (s) => s.status === 'running' && can(s, 'power') },
+  { action: 'restart', icon: <RiRestartLine />, fits: (s) => s.status === 'running' && can(s, 'power') },
+  { action: 'delete', icon: <RiDeleteBinFill />, fits: (s) => can(s, 'manage') },
+]
+
+function useBatch(onDone: () => void) {
+  const { t } = useTranslation()
+  const client = useQueryClient()
+  const run = useMutation({
+    mutationFn: async ({ action, targets }: { action: BatchAction; targets: Server[] }) => {
+      const results = await Promise.allSettled(targets.map((s) => (action === 'delete' ? api.deleteServer(s.id) : api.power(s.id, action))))
+      const failed = results.flatMap((r) => (r.status === 'rejected' ? [r.reason] : []))
+      return { done: targets.length - failed.length, failed }
+    },
+    onSuccess: ({ done, failed }) => {
+      if (done) toast.success(t('servers.batch.done', { count: done }))
+      if (failed.length) toast.error(t('servers.batch.failed', { count: failed.length }), { description: errorMessage(failed[0], t) })
+      onDone()
+    },
+    onSettled: () => {
+      client.invalidateQueries({ queryKey: keys.servers, exact: true })
+      client.invalidateQueries({ queryKey: ['server-stats'] })
+    },
+  })
+  const start = async (action: BatchAction, targets: Server[]) => {
+    if (action === 'delete' && !(await ask({ title: t('servers.batch.deleteTitle', { count: targets.length }), description: `${t('servers.batch.deleteHint')}: ${targets.map((s) => s.name).join(', ')}`, confirm: t('servers.batch.delete'), danger: true }))) return
+    run.mutate({ action, targets })
+  }
+  return { start, pending: run.isPending, action: run.isPending ? run.variables?.action : undefined }
+}
+
+function actionLabel(t: (key: string) => string, action: BatchAction) {
+  return action === 'delete' ? t('servers.batch.delete') : t(`server.${action}`)
+}
+
+function BatchBar({ chosen, shown, batch, onSelect }: { chosen: Server[]; shown: Server[]; batch: ReturnType<typeof useBatch>; onSelect: (ids: string[]) => void }) {
+  const { t } = useTranslation()
+  const all = shown.length > 0 && shown.every((s) => chosen.includes(s))
+  return (
+    <>
+      <div aria-hidden className="h-14 shrink-0" />
+      <div role="status" className="pointer-events-none fixed inset-x-0 bottom-(--overlay-bottom,1rem) z-40 flex justify-center px-4">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1 rounded-3xl bg-popover py-1.5 pl-4 pr-1.5 text-foreground shadow-[0_2px_6px_-2px_rgb(0_0_0/0.12),0_18px_48px_-12px_rgb(0_0_0/0.3)] ring-1 ring-foreground/[0.06] animate-rise [--field:var(--raised-field)] [--field-hover:var(--raised-field-hover)] [--muted:var(--raised-muted)]">
+          <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden />
+          <span className="pl-2 pr-1 text-sm tabular-nums">{t('servers.batch.selected', { count: chosen.length })}</span>
+          <Button variant="ghost" size="sm" className="rounded-full" onClick={() => onSelect(all ? [] : shown.map((s) => s.id))}>
+            {all ? t('servers.batch.none') : t('servers.batch.all')}
+          </Button>
+          {BATCH.map(({ action, icon, fits }) => {
+            const targets = chosen.filter(fits)
+            return (
+              <Button key={action} size="sm" className="rounded-full" variant={action === 'delete' ? 'danger' : 'secondary'} disabled={!targets.length || batch.pending} loading={batch.action === action} onClick={() => void batch.start(action, targets)}>
+                {icon}
+                {actionLabel(t, action)}
+                {targets.length && targets.length !== chosen.length ? <span className="font-mono tabular-nums opacity-70">{targets.length}</span> : null}
+              </Button>
+            )
+          })}
+          <Button variant="ghost" size="sm" className="rounded-full" onClick={() => onSelect([])}>
+            {t('common.cancel')}
+          </Button>
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -265,19 +385,19 @@ function UsageCard({ servers, stats }: { servers: Server[]; stats: Record<string
   )
 }
 
-function ServerCard({ server, game, stats, color }: { server: Server; game: GameTemplate | undefined; stats?: QuickStats; color?: string }) {
+function ServerCard({ server, game, stats, color, pick }: { server: Server; game: GameTemplate | undefined; stats?: QuickStats; color?: string; pick: Pick }) {
   const { t } = useTranslation()
   const disk = useDisk(server.id)
   const memoryLimit = stats?.memoryLimit || server.memory * 1024 * 1024
   const loading = server.status === 'running' && !stats
   const cores = server.cpu ? `${server.cpu * 100}%` : t('servers.coresUnlimited')
   return (
-    <TLink to={`/servers/${server.id}`} className="group">
-      <Card className="flex h-full min-h-40 flex-col gap-4 p-5 transition-colors [--avatar-ring:var(--color-surface)] group-hover:bg-muted group-hover:[--avatar-ring:var(--color-muted)]">
+    <Tile to={`/servers/${server.id}`} pick={pick} className="group block h-full">
+      <Card className={cn('flex h-full min-h-40 flex-col gap-4 p-5 transition-[background-color,box-shadow]', pick.on ? 'bg-accent-soft shadow-[inset_0_0_0_1.5px_var(--color-accent)] [--avatar-ring:transparent]' : '[--avatar-ring:var(--color-surface)] group-hover:bg-muted group-hover:[--avatar-ring:var(--color-muted)]')}>
         <div className="flex items-start gap-4">
           <ServerAvatar game={game} values={server.variables} icon={server.icon} size={64} ring="var(--color-surface)" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 break-words text-[0.9375rem] font-semibold tracking-tight">
+            <div className={cn('flex items-center gap-1.5 break-words text-[0.9375rem] font-semibold tracking-tight transition-colors', pick.on && 'text-accent')}>
               {color ? <span className="size-2 shrink-0 rounded-full" style={{ background: color }} /> : null}
               {server.name}
               <UpdateMark server={server} />
@@ -288,7 +408,10 @@ function ServerCard({ server, game, stats, color }: { server: Server; game: Game
               </div>
             ) : null}
           </div>
-          <StatusBadge status={server.status} />
+          <span className="flex shrink-0 items-center gap-1.5">
+            <StatusBadge status={server.status} />
+            <TileEnd to={`/servers/${server.id}`} on={pick.on} />
+          </span>
         </div>
         <div className="mt-auto flex flex-col gap-2.5">
           <Meter
@@ -312,19 +435,19 @@ function ServerCard({ server, game, stats, color }: { server: Server; game: Game
           </div>
         </div>
       </Card>
-    </TLink>
+    </Tile>
   )
 }
 
-function ServerRow({ server, game, color }: { server: Server; game: GameTemplate | undefined; color?: string }) {
+function ServerRow({ server, game, color, pick }: { server: Server; game: GameTemplate | undefined; color?: string; pick: Pick }) {
   const text = useText()
   const { t } = useTranslation()
   const disk = useDisk(server.id)
   return (
-    <TLink to={`/servers/${server.id}`} className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors [--avatar-ring:var(--color-surface)] hover:bg-muted hover:[--avatar-ring:var(--color-muted)]">
+    <Tile to={`/servers/${server.id}`} pick={pick} className={cn('group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 transition-[background-color,box-shadow]', pick.on ? 'bg-accent-soft shadow-[inset_0_0_0_1.5px_var(--color-accent)] [--avatar-ring:transparent]' : '[--avatar-ring:var(--color-surface)] hover:bg-muted hover:[--avatar-ring:var(--color-muted)]')}>
       <ServerAvatar game={game} values={server.variables} icon={server.icon} size={36} ring="var(--color-surface)" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 truncate text-sm font-semibold tracking-tight">
+        <div className={cn('flex items-center gap-1.5 truncate text-sm font-semibold tracking-tight transition-colors', pick.on && 'text-accent')}>
           {color ? <span className="size-2 shrink-0 rounded-full" style={{ background: color }} /> : null}
           {server.name}
           <UpdateMark server={server} />
@@ -346,10 +469,11 @@ function ServerRow({ server, game, color }: { server: Server; game: GameTemplate
       <Tooltip content={t('console.storage')}>
         <span className="hidden w-20 shrink-0 text-right font-mono text-xs text-muted-foreground sm:block">{disk}</span>
       </Tooltip>
-      <span className="flex w-32 shrink-0 justify-end">
+      <span className="flex w-36 shrink-0 items-center justify-end gap-1.5">
         <StatusBadge status={server.status} />
+        <TileEnd to={`/servers/${server.id}`} on={pick.on} />
       </span>
-    </TLink>
+    </Tile>
   )
 }
 
@@ -363,6 +487,10 @@ export function ServersPage() {
     setView(next)
     writeStorage(VIEW_KEY, next)
   }
+  const [selected, setSelected] = useState<string[]>([])
+  const toggle = (id: string) => setSelected((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))
+  const pickOf = (id: string): Pick => ({ on: selected.includes(id), toggle: () => toggle(id) })
+  const batch = useBatch(() => setSelected([]))
   const servers = useQuery({ queryKey: keys.servers, queryFn: api.servers, refetchInterval: 10_000 })
   const stats = useQuery({ queryKey: ['server-stats'], queryFn: api.serverStats, refetchInterval: 5000, enabled: Boolean(servers.data?.some((s) => s.status === 'running')) })
   const games = useGames()
@@ -383,6 +511,7 @@ export function ServersPage() {
   const colors = new Map(liveServers(servers.data ?? [], stats.data).map((e) => [e.server.id, e.color]))
   const gameOf = (id: string) => games.data?.find((g) => g.id === id)
   const list = servers.data ?? []
+  const chosen = list.filter((s) => selected.includes(s.id))
   const usedGames = [...new Set(list.map((s) => s.game))]
   const needle = query.trim().toLowerCase()
   const shown = list.filter((s) => {
@@ -447,13 +576,13 @@ export function ServersPage() {
                   {view === 'list' ? (
                     <Card className="flex flex-col p-1.5">
                       {group.servers.map((s) => (
-                        <ServerRow key={s.id} server={s} game={gameOf(s.game)} color={colors.get(s.id)} />
+                        <ServerRow key={s.id} server={s} game={gameOf(s.game)} color={colors.get(s.id)} pick={pickOf(s.id)} />
                       ))}
                     </Card>
                   ) : (
                     <div className={GRID}>
                       {group.servers.map((s) => (
-                        <ServerCard key={s.id} server={s} game={gameOf(s.game)} stats={stats.data?.[s.id]} color={colors.get(s.id)} />
+                        <ServerCard key={s.id} server={s} game={gameOf(s.game)} stats={stats.data?.[s.id]} color={colors.get(s.id)} pick={pickOf(s.id)} />
                       ))}
                     </div>
                   )}
@@ -463,6 +592,7 @@ export function ServersPage() {
           {shown.length ? null : (
             <EmptyState title={t('servers.nothingFound')} />
           )}
+          {chosen.length ? <BatchBar chosen={chosen} shown={shown} batch={batch} onSelect={setSelected} /> : null}
         </div>
       )}
     </Page>
