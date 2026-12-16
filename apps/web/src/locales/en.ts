@@ -985,6 +985,8 @@ export const en: Messages = {
       required: 'Required',
       optional: 'Optional',
       conflicts: 'Incompatible',
+      notInPack: 'Not in the modpack',
+      missingDep: 'Required but not in the modpack',
       conflict: 'Conflict',
       dependents: 'Needed by',
       stats: { downloads: 'Downloads', updated: 'Updated', license: 'License' },

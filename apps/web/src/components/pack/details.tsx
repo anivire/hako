@@ -1,7 +1,7 @@
-import { RiDownload2Fill, RiScales3Fill, RiTimeFill, RiAddFill, RiArrowDownSLine, RiArrowRightSLine, RiBookOpenFill, RiBugFill, RiCheckFill, RiCloseFill, RiCodeSSlashFill, RiDiscordFill, RiExternalLinkLine, RiGlobalFill, RiHeartFill, RiHistoryFill, RiImageFill, RiInformationFill, RiNodeTree } from '@remixicon/react'
+import { RiDownload2Fill, RiScales3Fill, RiTimeFill, RiAddFill, RiArrowDownSLine, RiArrowRightSLine, RiBookOpenFill, RiBugFill, RiCheckFill, RiCloseFill, RiCodeSSlashFill, RiDiscordFill, RiExternalLinkLine, RiGlobalFill, RiHeartFill, RiHistoryFill, RiImageFill, RiInformationFill, RiNodeTree, RiErrorWarningFill } from '@remixicon/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { type Pack, type PackDependency, type PackProjectDetails, type PackVersion, dependencyFor, requiredBy, satisfies } from '@hako/shared'
-import { Badge, Button, EmptyState, Segmented, Skeleton, Spinner, Switch, cn, toast } from '@hako/ui'
+import { Badge, Button, EmptyState, Segmented, Skeleton, Spinner, Switch, Tooltip, cn, toast } from '@hako/ui'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GalleryViewer } from '../gallery-viewer'
@@ -99,25 +99,42 @@ function DependencyList({ pack, title, deps, onSelect, onAdd, busy }: { pack: Pa
   const { t } = useTranslation()
   if (!deps.length) return null
   return (
-    <div className="flex flex-col gap-1">
-      <div className="px-2 text-xs font-medium uppercase tracking-wide text-subtle-foreground">{title}</div>
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-center gap-1.5 px-2 pb-1 text-xs font-medium uppercase tracking-wide text-subtle-foreground">
+        {title}
+        <span className="font-mono normal-case">{deps.length}</span>
+      </div>
       {deps.map((d) => {
         const have = pack.entries.find((e) => satisfies(e, d))
+        const missing = !have && d.kind === 'required'
+        const status = d.kind === 'incompatible' ? (have ? t('packs.details.conflict') : t('packs.details.notInPack')) : have ? have.version : missing ? t('packs.details.missingDep') : t('packs.details.notInPack')
         return (
-          <div key={`${d.platform}:${d.projectId}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted">
-            <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left text-sm" onClick={() => onSelect({ platform: d.platform, id: d.projectId })}>
-              <span className="truncate">{d.name}</span>
-              <PlatformMark id={d.platform} />
+          <div key={`${d.platform}:${d.projectId}`} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-muted">
+            <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left" onClick={() => onSelect({ platform: d.platform, id: d.projectId })}>
+              <ProjectIcon src={have?.icon ?? null} type={have?.type ?? 'mod'} className={cn('size-8', !have && 'opacity-60')} />
+              <span className="min-w-0 flex-1">
+                <span className={cn('flex items-center gap-1.5 text-sm', !have && !missing && 'text-muted-foreground')}>
+                  <span className="truncate font-medium">{d.name}</span>
+                  <PlatformMark id={d.platform} />
+                </span>
+                <span className={cn('flex items-center gap-1 truncate text-xs', missing || (have && d.kind === 'incompatible') ? 'text-danger' : 'text-subtle-foreground')}>
+                  {missing ? <RiErrorWarningFill className="size-3.5 shrink-0" /> : null}
+                  <span className="truncate">{status}</span>
+                </span>
+              </span>
             </button>
-            {have ? (
-              <Badge variant={d.kind === 'incompatible' ? 'danger' : 'success'} className="shrink-0">
-                {d.kind === 'incompatible' ? t('packs.details.conflict') : t('packs.inPack')}
-              </Badge>
-            ) : onAdd ? (
-              <Button size="sm" variant="secondary" className="shrink-0" loading={busy === d.projectId} onClick={() => onAdd(d)}>
-                <RiAddFill />
-                {t('packs.add')}
-              </Button>
+            {have && d.kind !== 'incompatible' ? (
+              <Tooltip content={t('packs.inPack')}>
+                <span role="img" aria-label={t('packs.inPack')} className="grid size-8 shrink-0 place-items-center rounded-md bg-success-soft text-success [&_svg]:size-3.5">
+                  <RiCheckFill />
+                </span>
+              </Tooltip>
+            ) : !have && onAdd && d.kind !== 'incompatible' ? (
+              <Tooltip content={t('packs.add')}>
+                <Button size="icon-sm" variant={missing ? 'accent' : undefined} className="shrink-0" aria-label={t('packs.add')} loading={busy === d.projectId} onClick={() => onAdd(d)}>
+                  <RiAddFill />
+                </Button>
+              </Tooltip>
             ) : null}
           </div>
         )
@@ -137,19 +154,29 @@ function Header({ project, pack, selection, action, onClose }: { project: PackPr
       <div className="flex items-start gap-3">
         <ProjectIcon src={project.icon} type={project.type} className="size-[4.5rem] rounded-[22%]" />
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 self-stretch">
-          <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-lg font-semibold leading-6 tracking-tight">
-            <span className="break-words">{project.name}</span>
-            <span className="flex items-center gap-1.5">
-              <PlatformMark id={project.platform} />
-              <a href={project.url} target="_blank" rel="noreferrer" aria-label={t('packs.openPage')} className="text-subtle-foreground hover:text-foreground">
-                <RiExternalLinkLine className="size-4" />
-              </a>
-            </span>
-          </h2>
+          <div className="flex items-start gap-2">
+            <h2 className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-lg font-semibold leading-6 tracking-tight">
+              <span className="break-words">{project.name}</span>
+              <span className="flex items-center gap-1.5">
+                <PlatformMark id={project.platform} />
+                <a href={project.url} target="_blank" rel="noreferrer" aria-label={t('packs.openPage')} className="text-subtle-foreground hover:text-foreground">
+                  <RiExternalLinkLine className="size-4" />
+                </a>
+              </span>
+            </h2>
+            <div className="-my-1 flex shrink-0 items-center gap-1">
+              {action}
+              {onClose ? (
+                <Button variant="ghost" size="icon-sm" aria-label={t('common.close')} onClick={onClose}>
+                  <RiCloseFill />
+                </Button>
+              ) : null}
+            </div>
+          </div>
           <div className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
             <span className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground" title={t('packs.downloads', { count: full.format(project.downloads) })}>
               <RiDownload2Fill className="size-4 text-accent" />
-              {t('packs.downloads', { count: compact.format(project.downloads) })}
+              {compact.format(project.downloads)}
             </span>
             {project.authors.length ? <span className="truncate">· {project.authors.slice(0, 3).join(', ')}</span> : null}
           </div>
@@ -167,14 +194,6 @@ function Header({ project, pack, selection, action, onClose }: { project: PackPr
               </Badge>
             ))}
           </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {action}
-          {onClose ? (
-            <Button variant="ghost" size="icon-sm" aria-label={t('common.close')} onClick={onClose}>
-              <RiCloseFill />
-            </Button>
-          ) : null}
         </div>
       </div>
       <p className="text-sm text-muted-foreground">{project.summary}</p>
@@ -257,7 +276,7 @@ export function ProjectDetails({ pack, selection, onPack, onSelect, onClose }: {
     ...(p.gallery.length ? [{ value: 'gallery' as const, label: t('packs.details.gallery'), icon: <RiImageFill />, count: p.gallery.length }] : []),
   ]
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <Header
         project={p}
         pack={pack}

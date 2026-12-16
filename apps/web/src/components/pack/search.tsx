@@ -70,7 +70,7 @@ const SearchRow = memo(function SearchRow({ p, type, have, active, busy, onSelec
       </button>
       {have ? (
         <Tooltip content={t('packs.inPack')}>
-          <span role="img" aria-label={t('packs.inPack')} className="grid size-7 shrink-0 place-items-center rounded-md bg-success-soft text-success [&_svg]:size-4">
+          <span role="img" aria-label={t('packs.inPack')} className="grid size-8 shrink-0 place-items-center rounded-md bg-success-soft text-success [&_svg]:size-3.5">
             <RiCheckFill />
           </span>
         </Tooltip>

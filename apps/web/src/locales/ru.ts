@@ -983,6 +983,8 @@ export const ru = {
       required: 'Обязательные',
       optional: 'Необязательные',
       conflicts: 'Несовместимы',
+      notInPack: 'Не в сборке',
+      missingDep: 'Обязательна, но нет в сборке',
       conflict: 'Конфликт',
       dependents: 'Нужен для',
       stats: { downloads: 'Загрузки', updated: 'Обновлён', license: 'Лицензия' },
