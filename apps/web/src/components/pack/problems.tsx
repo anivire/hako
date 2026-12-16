@@ -1,4 +1,4 @@
-import { RiAddFill, RiCheckboxCircleFill, RiCloseCircleFill, RiErrorWarningFill } from '@remixicon/react'
+import { RiAddFill, RiCheckboxCircleFill, RiCloseCircleFill, RiErrorWarningFill, RiInformationFill } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import type { Pack, PackEntry, PackProblem } from '@hako/shared'
 import { Badge, Button, Card, EmptyState, cn, toast } from '@hako/ui'
@@ -11,21 +11,25 @@ import { ManualUpload, RemoveDialog, type Selection, problemText } from './conte
 
 const KINDS: PackProblem['kind'][] = ['missing', 'incompatible', 'version', 'duplicate', 'manual']
 const DANGER = new Set<PackProblem['kind']>(['missing', 'incompatible'])
+const INFO = new Set<PackProblem['kind']>(['manual'])
 
-export function problemTone(problems: PackProblem[]): 'danger' | 'warning' | 'success' {
-  return problems.some((p) => DANGER.has(p.kind)) ? 'danger' : problems.length ? 'warning' : 'success'
+export function problemTone(problems: PackProblem[]): 'danger' | 'warning' | 'info' | 'success' {
+  if (problems.some((p) => DANGER.has(p.kind))) return 'danger'
+  if (problems.some((p) => !INFO.has(p.kind))) return 'warning'
+  return problems.length ? 'info' : 'success'
 }
 
 export function ProblemsIcon({ problems, className }: { problems: PackProblem[]; className?: string }) {
   const tone = problemTone(problems)
-  const Icon = tone === 'danger' ? RiCloseCircleFill : tone === 'warning' ? RiErrorWarningFill : RiCheckboxCircleFill
-  return <Icon className={cn('size-3.5', tone === 'danger' ? 'text-danger' : tone === 'warning' ? 'text-warning' : 'text-success', className)} />
+  const Icon = tone === 'danger' ? RiCloseCircleFill : tone === 'warning' ? RiErrorWarningFill : tone === 'info' ? RiInformationFill : RiCheckboxCircleFill
+  return <Icon className={cn('size-3.5', tone === 'danger' ? 'text-danger' : tone === 'warning' ? 'text-warning' : tone === 'info' ? 'text-info' : 'text-success', className)} />
 }
 
 export function ProblemsLabel({ problems }: { problems: PackProblem[] }) {
   const { t } = useTranslation()
   const critical = problems.filter((p) => DANGER.has(p.kind)).length
-  const warnings = problems.length - critical
+  const notes = problems.filter((p) => INFO.has(p.kind)).length
+  const warnings = problems.length - critical - notes
   return (
     <span className="inline-flex items-center gap-1.5">
       {t('packs.tabs.problems')}
@@ -37,6 +41,11 @@ export function ProblemsLabel({ problems }: { problems: PackProblem[] }) {
       {warnings ? (
         <span className="inline-flex h-5 items-center rounded-md bg-warning-soft px-1.5 text-xs font-semibold tabular-nums text-warning" title={t('packs.problems.warnings', { count: warnings })}>
           {warnings}
+        </span>
+      ) : null}
+      {notes ? (
+        <span className="inline-flex h-5 items-center rounded-md bg-info-soft px-1.5 text-xs font-semibold tabular-nums text-info" title={t('packs.problems.notes', { count: notes })}>
+          {notes}
         </span>
       ) : null}
       {!problems.length ? <RiCheckboxCircleFill className="size-3.5 text-success" /> : null}
@@ -82,7 +91,7 @@ export function PackProblems({ pack, onPack, onOpen, selected }: { pack: Pack; o
             <div className="flex items-center gap-2.5 px-2.5 py-2">
               <ProblemsIcon problems={list} className="size-4" />
               <span className="text-sm font-semibold">{t(`packs.problems.kinds.${kind}`)}</span>
-              <Badge size="sm" variant={danger ? 'danger' : 'warning'}>
+              <Badge size="sm" variant={danger ? 'danger' : INFO.has(kind) ? 'info' : 'warning'}>
                 {list.length}
               </Badge>
               {kind === 'missing' && missing.length > 1 ? (
