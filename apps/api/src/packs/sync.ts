@@ -1,0 +1,184 @@
+import { createHash } from 'node:crypto'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import type { PackDiff, PackSide } from '@hako/shared'
+import { parseProperties } from '@hako/shared'
+import { download } from '../addons/download'
+import { serverGame } from '../games/registry'
+import { badRequest } from '../lib/http'
+import type { Progress } from '../lib/jobs'
+import type { ServerRow } from '../runtime/instances'
+import { resolveInside } from '../services/files'
+import { type EntryRow, type PackRow, entriesOf, jarFile, loadPack, packTree } from './store'
+
+const MANIFEST = '.hako-pack.json'
+
+interface Placed {
+  path: string
+  sha1: string
+  key: string
+  side: PackSide
+  name: string
+}
+
+interface Manifest {
+  packId: string
+  revision: number
+  files: Placed[]
+  overrides: { path: string; sha1: string }[]
+}
+
+interface Wanted extends Placed {
+  entry: EntryRow
+}
+
+interface Override {
+  path: string
+  file: string
+  sha1: string
+}
+
+export function linkable(server: ServerRow): boolean {
+  return server.variables.KIND !== 'modpack' && Boolean(serverGame(server)?.addons.some((a) => a.source === 'modrinth'))
+}
+
+async function readManifest(server: ServerRow): Promise<Manifest | null> {
+  const text = await fs.readFile(await resolveInside(server.id, MANIFEST, false), 'utf8').catch(() => null)
+  try {
+    return text ? (JSON.parse(text) as Manifest) : null
+  } catch {
+    return null
+  }
+}
+
+export async function serverOnlyMods(server: ServerRow): Promise<Set<string>> {
+  return new Set((await readManifest(server))?.files.filter((f) => f.side === 'server').map((f) => f.path) ?? [])
+}
+
+async function levelName(server: ServerRow): Promise<string> {
+  const text = await fs.readFile(await resolveInside(server.id, 'server.properties', false), 'utf8').catch(() => '')
+  const name = parseProperties(text)['level-name']?.trim()
+  return name && !/[\\/]|^\.\.?$/.test(name) ? name : 'world'
+}
+
+export function placement(e: Pick<EntryRow, 'type' | 'side' | 'fileName'>, level: string): string {
+  if (e.type === 'resourcepack') return `client/resourcepacks/${e.fileName}`
+  if (e.type === 'shader') return `client/shaderpacks/${e.fileName}`
+  if (e.type === 'datapack') return `${level}/datapacks/${e.fileName}`
+  return `${e.side === 'client' ? 'client/' : ''}mods/${e.fileName}`
+}
+
+const safeName = (name: string) => !/[\\/\u0000-\u001f]/.test(name) && !name.startsWith('.')
+
+async function wanted(server: ServerRow, packId: string): Promise<Wanted[]> {
+  const level = await levelName(server)
+  return entriesOf(packId)
+    .filter((e) => e.enabled && safeName(e.fileName))
+    .map((e) => ({ path: placement(e, level), sha1: e.sha1, key: `${e.platform}:${e.projectId}`, side: e.type === 'mod' ? e.side : e.type === 'datapack' ? 'server' : 'client', name: e.name, entry: e }))
+}
+
+async function sha1Of(file: string): Promise<string | null> {
+  const data = await fs.readFile(file).catch(() => null)
+  return data ? createHash('sha1').update(data).digest('hex') : null
+}
+
+const exists = (file: string) => fs.stat(file).then(() => true, () => false)
+
+async function overrides(packId: string): Promise<Override[]> {
+  const out = new Map<string, Override>()
+  const targets: Record<string, string[]> = { overrides: ['', 'client/'], 'server-overrides': [''], 'client-overrides': ['client/'] }
+  for (const [dir, prefixes] of Object.entries(targets)) {
+    const root = path.join(packTree(packId), dir)
+    for (const e of await fs.readdir(root, { recursive: true, withFileTypes: true }).catch(() => [])) {
+      if (!e.isFile()) continue
+      const file = path.join(e.parentPath, e.name)
+      const rel = path.relative(root, file).split(path.sep).join('/')
+      const sha1 = (await sha1Of(file))!
+      for (const prefix of prefixes) out.set(prefix + rel, { path: prefix + rel, file, sha1 })
+    }
+  }
+  return [...out.values()]
+}
+
+async function plan(server: ServerRow, pack: PackRow) {
+  const old = await readManifest(server)
+  const want = await wanted(server, pack.id)
+  const extra = await overrides(pack.id)
+  const before = new Map(old?.files.map((f) => [f.key, f]) ?? [])
+  const paths = new Set(want.map((w) => w.path))
+  const fresh: Wanted[] = []
+  for (const w of want) {
+    const target = await resolveInside(server.id, w.path, false)
+    const recorded = old?.files.some((f) => f.path === w.path && f.sha1 === w.sha1)
+    const ok = recorded ? await exists(target) : Boolean(w.sha1) && (await sha1Of(target)) === w.sha1
+    if (!ok) fresh.push(w)
+  }
+  const stale = (old?.files ?? []).filter((f) => !paths.has(f.path))
+  const recordedOverrides = new Map(old?.overrides.map((o) => [o.path, o.sha1]) ?? [])
+  const changedOverrides: Override[] = []
+  for (const o of extra) if (recordedOverrides.get(o.path) !== o.sha1 || !(await exists(await resolveInside(server.id, o.path, false)))) changedOverrides.push(o)
+  const keep = new Set(extra.map((o) => o.path))
+  const goneOverrides = (old?.overrides ?? []).filter((o) => !keep.has(o.path))
+  return { want, fresh, stale, before, extra, changedOverrides, goneOverrides }
+}
+
+export async function packDiff(server: ServerRow, packId: string): Promise<PackDiff> {
+  if (!linkable(server)) badRequest('PACK_SERVER_UNSUPPORTED')
+  const pack = loadPack(packId)
+  const p = await plan(server, pack)
+  const manual: string[] = []
+  for (const w of p.want) if (w.entry.downloadUrl === null && !(w.sha1 && (await exists(jarFile(pack.id, w.sha1))))) manual.push(w.name)
+  const keys = new Set(p.want.map((w) => w.key))
+  return {
+    added: p.fresh.filter((w) => !p.before.has(w.key)).map((w) => w.name),
+    updated: p.fresh.filter((w) => p.before.has(w.key)).map((w) => w.name),
+    removed: p.stale.filter((f) => !keys.has(f.key)).map((f) => f.name),
+    overrides: p.changedOverrides.length + p.goneOverrides.length,
+    manual,
+  }
+}
+
+async function writeInside(server: ServerRow, relative: string, write: (target: string) => Promise<void>) {
+  const target = await resolveInside(server.id, relative, false)
+  await fs.mkdir(path.dirname(target), { recursive: true })
+  if ((await fs.lstat(target).catch(() => null))?.isSymbolicLink()) badRequest('PATH_INVALID')
+  await write(target)
+}
+
+async function place(server: ServerRow, packId: string, w: Wanted): Promise<boolean> {
+  const data = w.entry.downloadUrl ? await download(w.entry.downloadUrl, w.sha1 || undefined) : w.sha1 ? await fs.readFile(jarFile(packId, w.sha1)).catch(() => null) : null
+  if (!data) return false
+  await writeInside(server, w.path, (target) => fs.writeFile(target, data))
+  return true
+}
+
+export async function syncPack(server: ServerRow, packId: string, progress: Progress = () => {}): Promise<{ skipped: string[] }> {
+  if (!linkable(server)) badRequest('PACK_SERVER_UNSUPPORTED')
+  const pack = loadPack(packId)
+  const p = await plan(server, pack)
+  for (const f of p.stale) await fs.rm(await resolveInside(server.id, f.path, false), { force: true })
+  const skipped: string[] = []
+  const total = p.fresh.length + p.changedOverrides.length
+  let done = 0
+  progress(0, total, 'download')
+  for (let i = 0; i < p.fresh.length; i += 4) {
+    await Promise.all(
+      p.fresh.slice(i, i + 4).map(async (w) => {
+        if (!(await place(server, pack.id, w))) skipped.push(w.name)
+        progress(++done, total, 'download')
+      }),
+    )
+  }
+  for (const o of p.changedOverrides) {
+    await writeInside(server, o.path, (target) => fs.copyFile(o.file, target))
+    progress(++done, total, 'overrides')
+  }
+  for (const o of p.goneOverrides) {
+    const target = await resolveInside(server.id, o.path, false)
+    if ((await sha1Of(target)) === o.sha1) await fs.rm(target, { force: true })
+  }
+  const placed = p.want.filter((w) => !skipped.includes(w.name)).map(({ entry: _entry, ...rest }) => rest)
+  const manifest: Manifest = { packId: pack.id, revision: pack.revision, files: placed, overrides: p.extra.map((o) => ({ path: o.path, sha1: o.sha1 })) }
+  await fs.writeFile(await resolveInside(server.id, MANIFEST, false), JSON.stringify(manifest, null, 2))
+  return { skipped }
+}

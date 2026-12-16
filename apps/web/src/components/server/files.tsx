@@ -16,7 +16,7 @@ import {
   RiUploadFill,
 } from '@remixicon/react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { FileEntry, FileMatch, Server } from '@hako/shared'
+import type { FileEntry, FileMatch } from '@hako/shared'
 import { Badge, Button, Card, Dialog, DialogContent, EmptyState, Field, Input, Popover, PopoverContent, PopoverTrigger, Progress, Skeleton, Tooltip, cn, toast } from '@hako/ui'
 import { type DragEvent, type FormEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,11 +29,13 @@ import { useDebounced } from '../../lib/use-debounced'
 import { droppedFiles, uploads, useUploads } from '../../lib/uploads'
 import { CodeEditor, languageOf } from '../code-editor'
 
+type Scope = { id: string }
+
 const DRAG_TYPE = 'application/x-hako-path'
 const SEARCH_LIMIT = 200
 const ARCHIVE = /\.(zip|tar|tar\.gz|tgz)$/i
 
-function FileEditor({ server, path, onClose }: { server: Server; path: string; onClose: () => void }) {
+function FileEditor({ server, path, onClose }: { server: Scope; path: string; onClose: () => void }) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const file = useQuery({ queryKey: keys.file(server.id, path), queryFn: () => api.readFile(server.id, path), gcTime: 0 })
@@ -98,7 +100,7 @@ function FileEditor({ server, path, onClose }: { server: Server; path: string; o
   )
 }
 
-export function UploadManager({ server }: { server: Server }) {
+export function UploadManager({ server }: { server: Scope }) {
   const { t } = useTranslation()
   const list = useUploads(server.id)
   const [collapsed, setCollapsed] = useState(false)
@@ -162,7 +164,7 @@ export function UploadManager({ server }: { server: Server }) {
   )
 }
 
-export function ServerFiles({ server }: { server: Server }) {
+export function ServerFiles({ server, sftp = true }: { server: Scope; sftp?: boolean }) {
   const { t, i18n } = useTranslation()
   const client = useQueryClient()
   const [params, setParams] = useSearchParams()
@@ -294,7 +296,7 @@ export function ServerFiles({ server }: { server: Server }) {
           <RiSearchLine className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-subtle-foreground" />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQuery('')} placeholder={t('files.search')} aria-label={t('files.search')} className="h-8 pl-9" />
         </div>
-        <SftpInfo server={server} />
+        {sftp ? <SftpInfo server={server} /> : null}
         <Button size="sm" onClick={() => setFolder('')}>
           <RiFolderAddFill />
           {t('files.newFolder')}
@@ -431,7 +433,7 @@ export function ServerFiles({ server }: { server: Server }) {
   )
 }
 
-function SearchResults({ server, results, pending, onOpen }: { server: Server; results?: FileMatch[]; pending: boolean; onOpen: (match: FileMatch) => void }) {
+function SearchResults({ server, results, pending, onOpen }: { server: Scope; results?: FileMatch[]; pending: boolean; onOpen: (match: FileMatch) => void }) {
   const { t } = useTranslation()
   if (!results) return <Card className="flex flex-col gap-1 p-1.5">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="mx-2.5 my-2 h-3.5" style={{ width: `${[40, 28, 34, 22][i]}%` }} />)}</Card>
   if (!results.length) return <EmptyState icon={<RiSearchLine className="size-10 text-subtle-foreground" />} title={t('files.searchEmpty')} />
@@ -466,7 +468,7 @@ function SearchResults({ server, results, pending, onOpen }: { server: Server; r
   )
 }
 
-function SftpInfo({ server }: { server: Server }) {
+function SftpInfo({ server }: { server: Scope }) {
   const { t } = useTranslation()
   const user = useUser()
   const system = useQuery({ queryKey: ['system'], queryFn: api.system, staleTime: 60_000 })

@@ -230,6 +230,7 @@ export interface Server {
   addons: 'mods' | 'plugins' | null
   address: string | null
   updates: ServerUpdates
+  pack: { id: string; name: string; outdated: boolean } | null
   access: ServerAccess
   ownerId: number
   createdAt: string
@@ -524,6 +525,7 @@ export const userRoleSchema = z.object({ role: z.enum(['admin', 'user']) })
 export const providerKeySchema = z.object({ key: z.string().trim().max(200).nullable() })
 export const localeSchema = z.object({ locale: z.enum(['ru', 'en']) })
 export { parseProperties, updateProperties } from './properties'
+export * from './packs'
 export { type Cron, cronMatches, nextCronRun, parseCron } from './cron'
 export { parseJsonConfig, parseJsonList, updateJsonConfig, writeJsonList } from './json-config'
 export { type BepinexEntry, type BepinexFile, bepinexId, parseBepinex, parseIdList, updateBepinex, writeIdList } from './bepinex'

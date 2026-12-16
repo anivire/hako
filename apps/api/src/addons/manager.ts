@@ -13,6 +13,7 @@ import { gameVersion, modrinth } from './modrinth'
 import { thunderstore } from './thunderstore'
 import type { AddonContext, AddonSource, IdentifiedFile, ManagedSource } from './types'
 import { workshop } from './workshop'
+import { serverOnlyMods } from '../packs/sync'
 
 const SOURCES: AddonSource[] = [modrinth, curseforge]
 const MANAGED: ManagedSource[] = [thunderstore, workshop]
@@ -114,6 +115,11 @@ async function load(server: ServerRow) {
   return { prepared: prepared.filter((p) => p.available), files, known }
 }
 
+export async function addonTarget(server: ServerRow): Promise<{ loader: string; minecraft: string } | null> {
+  const ctx = (await load(server)).prepared[0]?.ctx
+  return ctx?.params.loader ? { loader: ctx.params.loader.toLowerCase(), minecraft: await gameVersion(ctx) } : null
+}
+
 export async function addonsOverview(server: ServerRow): Promise<AddonsOverview> {
   const m = managed(server)
   if (m) return { sources: [{ id: m.source.id, name: m.source.name, versions: false, updates: m.source.updatable }], entries: await m.source.list(server, m.ctx), modpack: false, pack: false, shared: null, loader: null, gameVersion: null }
@@ -189,7 +195,8 @@ export async function packFiles(server: ServerRow): Promise<PackContents> {
     base = { minecraft: modpack.minecraft, loader: modpack.loader, loaderVersion: modpack.loaderVersion }
   } else {
     const { prepared, files } = await load(server)
-    for (const f of files) if (f.enabled && f.path.startsWith('mods/')) out.set(f.path, { path: f.path, file: await resolveInside(server.id, f.path, false), sha1: f.sha1 })
+    const serverOnly = await serverOnlyMods(server)
+    for (const f of files) if (f.enabled && f.path.startsWith('mods/') && !serverOnly.has(f.path)) out.set(f.path, { path: f.path, file: await resolveInside(server.id, f.path, false), sha1: f.sha1 })
     for (const dir of PLAYER_DIRS) await addTree(out, await resolveInside(server.id, dir, false), `${dir}/`)
     const ctx = prepared[0]?.ctx
     base = { minecraft: ctx?.params.gameVersion ? await gameVersion(ctx) : null, loader: ctx?.params.loader?.toLowerCase() || null, loaderVersion: null }

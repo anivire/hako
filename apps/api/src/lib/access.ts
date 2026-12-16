@@ -58,6 +58,8 @@ export function requiredPermission(method: string, sub: string, server: ServerRo
       return method === 'GET' ? null : 'settings'
     case 'addons':
       return second === 'icon' ? null : 'addons'
+    case 'pack':
+      return 'addons'
     case 'members':
     case 'invites':
       return 'manage'

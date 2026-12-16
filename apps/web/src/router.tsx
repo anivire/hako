@@ -76,6 +76,8 @@ export const router = createBrowserRouter([
           { path: 'settings', lazy: page(() => import('./pages/settings'), 'SettingsPage') },
           { path: 'servers/new', lazy: page(() => import('./pages/new-server'), 'NewServerPage') },
           { path: 'servers/:id', lazy: page(() => import('./pages/server'), 'ServerPage') },
+          { path: 'packs', lazy: page(() => import('./pages/packs'), 'PacksPage') },
+          { path: 'packs/:id', lazy: page(() => import('./pages/pack'), 'PackPage') },
           { element: <RequireAdmin />, children: [{ path: 'admin', lazy: page(() => import('./pages/admin'), 'AdminPage') }] },
           { path: '*', element: <NotFound /> },
         ],

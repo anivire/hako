@@ -12,7 +12,7 @@ test('backup skips volume folders, restore brings files back and keeps them', as
   const { createBackup, listBackups, restoreBackup } = await import('./backups')
   const { serverDir } = await import('../runtime/instances')
   loadGames()
-  const server = { id: 'b1', name: 'v', game: 'valheim', memory: 4096, cpu: null, backupLimit: 2, icon: null, variables: {}, ports: {}, ownerId: 1, createdAt: '' }
+  const server = { id: 'b1', name: 'v', game: 'valheim', memory: 4096, cpu: null, backupLimit: 2, icon: null, variables: {}, ports: {}, ownerId: 1, packId: null, packRevision: null, createdAt: '' }
   const dir = serverDir(server.id)
   fs.mkdirSync(path.join(dir, 'worlds_local'), { recursive: true })
   fs.mkdirSync(path.join(dir, '.server'), { recursive: true })

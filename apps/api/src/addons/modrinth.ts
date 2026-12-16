@@ -51,7 +51,7 @@ async function compatibleVersions(ctx: AddonContext, projectId: string): Promise
   return fetchJson<MrVersion[]>(`${API}/project/${encodeURIComponent(projectId)}/version?${q}`)
 }
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
+export async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'User-Agent': env.userAgent, Accept: 'application/json', 'Content-Type': 'application/json' },

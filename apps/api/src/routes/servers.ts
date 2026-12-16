@@ -10,14 +10,13 @@ import { bodyLimit } from 'hono/body-limit'
 import { createMiddleware } from 'hono/factory'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { type Member, type Permission, type PortCheck, type QuickStats, type Server, type ServerAccess, MAX_UPLOAD_BYTES, backupLimitSchema, memberSchema, scheduleSchema, serverInviteCreateSchema, addonInstallSchema, addonToggleSchema, addonUpdateSchema, powerSchema, serverCreateSchema, serverUpdateSchema } from '@hako/shared'
-import { addonKind, addonSource, modpackStatus, addonUpdates, addonsOverview, installAddon, unlinkModpack, removeAddon, setAddonEnabled, updateAddons } from '../addons/manager'
+import { type Member, type Permission, type PortCheck, type QuickStats, type Server, type ServerAccess, backupLimitSchema, memberSchema, scheduleSchema, serverInviteCreateSchema, addonInstallSchema, addonToggleSchema, addonUpdateSchema, powerSchema, serverCreateSchema, serverUpdateSchema } from '@hako/shared'
+import { addonKind, addonSource, addonTarget, modpackStatus, addonUpdates, addonsOverview, installAddon, unlinkModpack, removeAddon, setAddonEnabled, updateAddons } from '../addons/manager'
 import { accessOf, allows, requiredPermission } from '../lib/access'
 import { db, now } from '../db/client'
 import { createInvite, deleteInvite, listInvites } from '../services/invites'
 import { removeMember, upsertMember } from '../services/members'
-import { env } from '../env'
-import { serverMembers, servers, users } from '../db/schema'
+import { packs, serverMembers, servers, users } from '../db/schema'
 import { interpolate, listGames, requireGame, resolveVariables } from '../games/registry'
 import { optionSource } from '../options'
 import { type AppEnv, requireAuth } from '../lib/auth'
@@ -32,29 +31,42 @@ import { createSchedule, deleteSchedule, listSchedules, runScheduleNow, updateSc
 import { backupBusy, backupFile, backupsOverview, createBackup, pruneBackups, removeBackups, restoreBackup } from '../services/backups'
 import { proxyMap, setMap, setMapShare, sharedServer } from '../services/map'
 import { packResponse, packServer, setPackShare } from '../services/pack'
-import { MAX_EDIT_BYTES, extractArchive, listDir, makeDir, movePath, readText, removePath, resolveInside, searchFiles, writeFile, writeUpload } from '../services/files'
+import { fileRoutes } from './files'
+import { proxyIcon } from '../lib/icon'
+import { packDiff, syncPack } from '../packs/sync'
+import { type Progress, startJob } from '../lib/jobs'
+import { actor } from '../packs/history'
+import { importServer } from '../packs/import'
+import { loadPack } from '../packs/store'
 
 type ServerEnv = AppEnv & { Variables: { server: ServerRow; access: ServerAccess } }
 
 const MAX_WORLD_UPLOAD = 512 * 1024 * 1024
-const MAX_ICON = 5 * 1024 * 1024
-const ICON_HOSTS = new Set(['cdn.modrinth.com', 'gcdn.thunderstore.io', 'ccdn.thunderstore.io', 'images.steamusercontent.com', 'steamuserimages-a.akamaihd.net', 'mc-heads.net', 'minotar.net', 'media.forgecdn.net'])
 
-function iconUrl(raw: string): URL {
-  let url: URL
-  try {
-    url = new URL(raw)
-  } catch {
-    badRequest('PATH_INVALID')
-  }
-  if (url.protocol !== 'https:' || !ICON_HOSTS.has(url.hostname)) badRequest('PATH_INVALID')
-  if (url.hostname === 'images.steamusercontent.com') for (const [k, v] of Object.entries({ imw: '128', imh: '128', ima: 'fit', impolicy: 'Letterbox' })) url.searchParams.set(k, v)
-  return url
+function serverPack(row: ServerRow): Server['pack'] {
+  const pack = row.packId ? db.select({ id: packs.id, name: packs.name, revision: packs.revision }).from(packs).where(eq(packs.id, row.packId)).get() : undefined
+  return pack ? { id: pack.id, name: pack.name, outdated: pack.revision !== row.packRevision } : null
+}
+
+const packBusy = new Set<string>()
+
+function packJob<T>(c: { get: (key: 'user') => { id: number } }, server: ServerRow, run: (progress: Progress) => Promise<T>) {
+  if (packBusy.has(server.id)) badRequest('PACK_SYNC_RUNNING')
+  packBusy.add(server.id)
+  return startJob(c.get('user').id, (progress) => actor.run(c.get('user').id, () => run(progress)).finally(() => packBusy.delete(server.id)))
+}
+
+async function linkPack(server: ServerRow, packId: string, progress?: Progress) {
+  const pack = loadPack(packId)
+  const { skipped } = await syncPack(server, packId, progress)
+  const variables = resolveVariables(requireGame(server.game), { ...server.variables, KIND: 'core', TYPE: pack.loader.toUpperCase(), VERSION: pack.minecraft }, server.variables)
+  const row = db.update(servers).set({ variables, packId, packRevision: pack.revision }).where(eq(servers.id, server.id)).returning().get()!
+  return { row, skipped }
 }
 
 function toServer(row: ServerRow, access: ServerAccess): Server {
   const game = requireGame(row.game)
-  return { id: row.id, name: row.name, game: row.game, memory: row.memory, cpu: row.cpu ?? null, icon: row.icon, variables: row.variables, ports: serverPorts(row, game), status: statusOf(row.id), startedAt: startedAtOf(row.id), version: versionOf(row.id), addons: addonKind(row), address: game.address ? interpolate(game.address, { ...Object.fromEntries(game.variables.map((v) => [v.key, v.default])), ...row.variables }).trim() || null : null, updates: updatesOf(row.id), access, ownerId: row.ownerId, createdAt: row.createdAt }
+  return { id: row.id, name: row.name, game: row.game, memory: row.memory, cpu: row.cpu ?? null, icon: row.icon, variables: row.variables, ports: serverPorts(row, game), status: statusOf(row.id), startedAt: startedAtOf(row.id), version: versionOf(row.id), addons: addonKind(row), address: game.address ? interpolate(game.address, { ...Object.fromEntries(game.variables.map((v) => [v.key, v.default])), ...row.variables }).trim() || null : null, updates: updatesOf(row.id), pack: serverPack(row), access, ownerId: row.ownerId, createdAt: row.createdAt }
 }
 
 async function checkPorts(requested: Record<string, number>, game: ReturnType<typeof requireGame>): Promise<PortCheck[]> {
@@ -107,12 +119,6 @@ function members(serverId: string): Member[] {
     .orderBy(users.username)
     .all()
     .map((m) => ({ ...m, permissions: m.permissions as Permission[] }))
-}
-
-const pathQuery = (c: { req: { query: (k: string) => string | undefined } }) => {
-  const value = c.req.query('path') ?? ''
-  if (value.length > 1024 || value.includes('\0')) badRequest('PATH_INVALID')
-  return value
 }
 
 export const gameRoutes = new Hono<AppEnv>()
@@ -274,40 +280,7 @@ export const serverRoutes = new Hono<ServerEnv>()
     return c.json({ command: statusOf(server.id) === 'offline' ? null : await runningCommand(server.id) })
   })
   .get('/:id/usage', async (c) => c.json({ bytes: await diskUsage(c.get('server').id) }))
-  .get('/:id/files', async (c) => c.json(await listDir(c.get('server').id, pathQuery(c))))
-  .get('/:id/files/search', async (c) => c.json(await searchFiles(c.get('server').id, (c.req.query('q') ?? '').slice(0, 200))))
-  .post('/:id/files/extract', async (c) => c.json(await extractArchive(c.get('server').id, pathQuery(c))))
-  .get('/:id/files/content', async (c) => c.json({ content: await readText(c.get('server').id, pathQuery(c)) }))
-  .put('/:id/files/content', bodyLimit({ maxSize: MAX_EDIT_BYTES * 2, onError: () => badRequest('FILE_TOO_LARGE') }), async (c) => {
-    const { content } = await parseBody(c, z.object({ content: z.string().max(MAX_EDIT_BYTES) }))
-    await writeFile(c.get('server').id, pathQuery(c), content)
-    return c.json({ ok: true })
-  })
-  .post('/:id/files/folder', async (c) => {
-    await makeDir(c.get('server').id, pathQuery(c))
-    return c.json({ ok: true })
-  })
-  .post('/:id/files/upload', bodyLimit({ maxSize: MAX_UPLOAD_BYTES, onError: () => badRequest('FILE_TOO_LARGE') }), async (c) => {
-    await writeUpload(c.get('server').id, pathQuery(c), c.req.raw.body)
-    return c.json({ ok: true })
-  })
-  .post('/:id/files/move', async (c) => {
-    const { to } = await parseBody(c, z.object({ to: z.string().min(1).max(4096) }))
-    await movePath(c.get('server').id, pathQuery(c), to)
-    return c.json({ ok: true })
-  })
-  .delete('/:id/files', async (c) => {
-    await removePath(c.get('server').id, pathQuery(c))
-    return c.json({ ok: true })
-  })
-  .get('/:id/files/download', async (c) => {
-    const file = await resolveInside(c.get('server').id, pathQuery(c), false)
-    const stat = await fs.stat(file).catch(() => notFound('PATH_NOT_FOUND'))
-    if (!stat.isFile()) badRequest('NOT_A_FILE')
-    return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, {
-      headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(stat.size), 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}` },
-    })
-  })
+  .route('/:id/files', fileRoutes<ServerEnv>((c) => serverDir(c.get('server').id)))
   .get('/:id/backups', async (c) => c.json(await backupsOverview(c.get('server'))))
   .post('/:id/backups', (c) => {
     const server = c.get('server')
@@ -362,6 +335,36 @@ export const serverRoutes = new Hono<ServerEnv>()
     const row = db.update(servers).set({ variables }).where(eq(servers.id, server.id)).returning().get()
     return c.json(toServer(row, c.get('access')))
   })
+  .get('/:id/pack/diff', async (c) => c.json(await packDiff(c.get('server'), c.req.query('pack') || c.get('server').packId || '')))
+  .post('/:id/pack/sync', async (c) => {
+    const { packId } = await parseBody(c, z.object({ packId: z.string().min(1).max(32) }))
+    const server = c.get('server')
+    const access = c.get('access')
+    loadPack(packId)
+    return c.json(
+      packJob(c, server, async (progress) => {
+        const { row, skipped } = await linkPack(server, packId, progress)
+        return { server: toServer(row, access), skipped }
+      }),
+    )
+  })
+  .post('/:id/pack/import', async (c) => {
+    const server = c.get('server')
+    const access = c.get('access')
+    const user = c.get('user')
+    const target = await addonTarget(server)
+    return c.json(
+      packJob(c, server, async (progress) => {
+        const packId = await importServer(server, user, target, undefined, progress)
+        const { row } = await linkPack(server, packId, progress)
+        return { server: toServer(row, access), packId }
+      }),
+    )
+  })
+  .delete('/:id/pack', (c) => {
+    const row = db.update(servers).set({ packId: null, packRevision: null }).where(eq(servers.id, c.get('server').id)).returning().get()!
+    return c.json(toServer(row, c.get('access')))
+  })
   .put('/:id/map', async (c) => {
     const { provider } = await parseBody(c, z.object({ provider: z.string().max(64).nullable() }))
     return c.json(toServer(await setMap(c.get('server'), provider), c.get('access')))
@@ -388,14 +391,7 @@ export const serverRoutes = new Hono<ServerEnv>()
     const { on } = await parseBody(c, z.object({ on: z.boolean() }))
     return c.json(toServer(setPackShare(c.get('server'), on), c.get('access')))
   })
-  .get('/:id/addons/icon', async (c) => {
-    const res = await fetch(iconUrl(c.req.query('url') ?? ''), { headers: { 'User-Agent': env.userAgent }, redirect: 'error', signal: AbortSignal.timeout(15_000) }).catch(() => null)
-    const type = res?.headers.get('content-type') ?? ''
-    if (!res?.ok || !type.startsWith('image/') || Number(res.headers.get('content-length') ?? 0) > MAX_ICON) notFound('PATH_NOT_FOUND')
-    const data = await res.arrayBuffer()
-    if (data.byteLength > MAX_ICON) notFound('PATH_NOT_FOUND')
-    return new Response(data, { headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' } })
-  })
+  .get('/:id/addons/icon', (c) => proxyIcon(c.req.query('url') ?? ''))
   .get('/:id/addons/updates', async (c) => c.json(await addonUpdates(c.get('server'))))
   .post('/:id/addons/update', async (c) => {
     const { paths } = await parseBody(c, addonUpdateSchema)

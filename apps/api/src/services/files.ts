@@ -13,8 +13,11 @@ import { serverDir } from '../runtime/instances'
 
 export const MAX_EDIT_BYTES = 2 * 1024 * 1024
 
-export async function resolveInside(serverId: string, relative: string, allowRoot = true): Promise<string> {
-  const root = serverDir(serverId)
+export function resolveInside(serverId: string, relative: string, allowRoot = true): Promise<string> {
+  return resolveIn(serverDir(serverId), relative, allowRoot)
+}
+
+export async function resolveIn(root: string, relative: string, allowRoot = true): Promise<string> {
   await fs.mkdir(root, { recursive: true })
   const realRoot = await fs.realpath(root)
   const target = path.resolve(realRoot, `.${path.sep}${relative.replace(/\\/g, '/')}`)
@@ -33,8 +36,8 @@ export async function resolveInside(serverId: string, relative: string, allowRoo
   return target
 }
 
-export async function listDir(serverId: string, relative: string): Promise<FileEntry[]> {
-  const dir = await resolveInside(serverId, relative)
+export async function listDir(root: string, relative: string): Promise<FileEntry[]> {
+  const dir = await resolveIn(root, relative)
   let entries
   try {
     entries = await fs.readdir(dir, { withFileTypes: true })
@@ -50,8 +53,8 @@ export async function listDir(serverId: string, relative: string): Promise<FileE
   return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
 }
 
-export async function readText(serverId: string, relative: string): Promise<string> {
-  const file = await resolveInside(serverId, relative)
+export async function readText(root: string, relative: string): Promise<string> {
+  const file = await resolveIn(root, relative)
   const stat = await fs.stat(file).catch(() => notFound('PATH_NOT_FOUND'))
   if (!stat.isFile()) badRequest('NOT_A_FILE')
   if (stat.size > MAX_EDIT_BYTES) badRequest('FILE_TOO_LARGE')
@@ -60,14 +63,14 @@ export async function readText(serverId: string, relative: string): Promise<stri
   return data.toString('utf8')
 }
 
-export async function writeFile(serverId: string, relative: string, data: string | Uint8Array) {
-  const file = await resolveInside(serverId, relative, false)
+export async function writeFile(root: string, relative: string, data: string | Uint8Array) {
+  const file = await resolveIn(root, relative, false)
   await fs.mkdir(path.dirname(file), { recursive: true })
   await fs.writeFile(file, data)
 }
 
-export async function writeUpload(serverId: string, relative: string, body: ReadableStream<Uint8Array> | null) {
-  const file = await resolveInside(serverId, relative, false)
+export async function writeUpload(root: string, relative: string, body: ReadableStream<Uint8Array> | null) {
+  const file = await resolveIn(root, relative, false)
   await fs.mkdir(path.dirname(file), { recursive: true })
   const tmp = `${file}.upload-${randomBytes(4).toString('hex')}`
   try {
@@ -79,18 +82,18 @@ export async function writeUpload(serverId: string, relative: string, body: Read
   }
 }
 
-export async function makeDir(serverId: string, relative: string) {
-  await fs.mkdir(await resolveInside(serverId, relative), { recursive: true })
+export async function makeDir(root: string, relative: string) {
+  await fs.mkdir(await resolveIn(root, relative), { recursive: true })
 }
 
-export async function removePath(serverId: string, relative: string) {
-  const target = await resolveInside(serverId, relative, false)
+export async function removePath(root: string, relative: string) {
+  const target = await resolveIn(root, relative, false)
   await fs.rm(target, { recursive: true, force: true })
 }
 
-export async function movePath(serverId: string, from: string, to: string) {
-  const source = await resolveInside(serverId, from, false)
-  const target = await resolveInside(serverId, to, false)
+export async function movePath(root: string, from: string, to: string) {
+  const source = await resolveIn(root, from, false)
+  const target = await resolveIn(root, to, false)
   if (target === source || target.startsWith(source + path.sep)) badRequest('PATH_INVALID')
   await fs.stat(source).catch(() => notFound('PATH_NOT_FOUND'))
   if (await fs.stat(target).then(() => true, () => false)) badRequest('PATH_EXISTS')
@@ -101,8 +104,8 @@ export async function movePath(serverId: string, from: string, to: string) {
 const SEARCH_LIMIT = 200
 const SEARCH_VISITS = 50_000
 
-export async function searchFiles(serverId: string, query: string): Promise<FileMatch[]> {
-  const root = await resolveInside(serverId, '')
+export async function searchFiles(root: string, query: string): Promise<FileMatch[]> {
+  const base = await resolveIn(root, '')
   const needle = query.trim().toLowerCase()
   if (!needle) return []
   const out: FileMatch[] = []
@@ -110,13 +113,13 @@ export async function searchFiles(serverId: string, query: string): Promise<File
   let visited = 0
   while (queue.length && out.length < SEARCH_LIMIT && visited < SEARCH_VISITS) {
     const rel = queue.shift()!
-    const entries = await fs.readdir(path.join(root, rel), { withFileTypes: true }).catch(() => [])
+    const entries = await fs.readdir(path.join(base, rel), { withFileTypes: true }).catch(() => [])
     for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (e.isSymbolicLink() || ++visited > SEARCH_VISITS) continue
       const child = rel ? `${rel}/${e.name}` : e.name
       if (e.isDirectory()) queue.push(child)
       if (out.length < SEARCH_LIMIT && e.name.toLowerCase().includes(needle)) {
-        const stat = await fs.stat(path.join(root, child)).catch(() => null)
+        const stat = await fs.stat(path.join(base, child)).catch(() => null)
         out.push({ path: child, name: e.name, dir: e.isDirectory(), size: stat?.size ?? 0, modifiedAt: stat?.mtime.toISOString() ?? new Date(0).toISOString() })
       }
     }
@@ -131,8 +134,8 @@ export function archiveKind(name: string): 'zip' | 'tar' | null {
   return null
 }
 
-export async function extractArchive(serverId: string, relative: string): Promise<{ files: number }> {
-  const file = await resolveInside(serverId, relative, false)
+export async function extractArchive(root: string, relative: string): Promise<{ files: number }> {
+  const file = await resolveIn(root, relative, false)
   const kind = archiveKind(file)
   if (!kind) badRequest('ARCHIVE_UNSUPPORTED')
   const stat = await fs.stat(file).catch(() => notFound('PATH_NOT_FOUND'))
@@ -144,7 +147,7 @@ export async function extractArchive(serverId: string, relative: string): Promis
     await readZip(file, async (name, open) => {
       const rel = safeRelative(name)
       if (!rel) return
-      const target = await resolveInside(serverId, destRel ? `${destRel}/${rel}` : rel, false)
+      const target = await resolveIn(root, destRel ? `${destRel}/${rel}` : rel, false)
       if (name.endsWith('/')) return void (await fs.mkdir(target, { recursive: true }))
       await fs.mkdir(path.dirname(target), { recursive: true })
       if ((await fs.lstat(target).catch(() => null))?.isSymbolicLink()) badRequest('PATH_INVALID')
@@ -153,7 +156,7 @@ export async function extractArchive(serverId: string, relative: string): Promis
     })
     return { files }
   }
-  const dest = await resolveInside(serverId, destRel)
+  const dest = await resolveIn(root, destRel)
   await tar
     .x({
       file,

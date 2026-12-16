@@ -1,4 +1,4 @@
-import type { ScheduleAction } from '@hako/shared'
+import type { PackDependency, PackEntryType, PackLoader, PackPlatform, PackSide, ScheduleAction } from '@hako/shared'
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 export const users = sqliteTable('users', {
@@ -47,6 +47,8 @@ export const servers = sqliteTable('servers', {
   variables: text('variables', { mode: 'json' }).$type<Record<string, string>>().notNull().default({}),
   ports: text('ports', { mode: 'json' }).$type<Record<string, number>>().notNull().default({}),
   ownerId: integer('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  packId: text('pack_id').references(() => packs.id, { onDelete: 'set null' }),
+  packRevision: integer('pack_revision'),
   createdAt: text('created_at').notNull(),
 }, (t) => [index('servers_owner_idx').on(t.ownerId)])
 
@@ -73,3 +75,58 @@ export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
 })
+
+export const packs = sqliteTable('packs', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  icon: text('icon'),
+  minecraft: text('minecraft').notNull(),
+  loader: text('loader').$type<PackLoader>().notNull(),
+  loaderVersion: text('loader_version'),
+  revision: integer('revision').notNull().default(1),
+  createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const packRevisions = sqliteTable('pack_revisions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  packId: text('pack_id').notNull().references(() => packs.id, { onDelete: 'cascade' }),
+  revision: integer('revision').notNull(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  snapshot: text('snapshot', { mode: 'json' }).$type<PackSnapshot>().notNull(),
+  createdAt: text('created_at').notNull(),
+}, (t) => [index('pack_revisions_pack_idx').on(t.packId, t.revision)])
+
+export interface PackSnapshot {
+  target: string
+  entries: { key: string; name: string; icon: string | null; version: string; enabled: boolean; side: PackSide }[]
+}
+
+export const packEntries = sqliteTable('pack_entries', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  packId: text('pack_id').notNull().references(() => packs.id, { onDelete: 'cascade' }),
+  platform: text('platform').$type<PackPlatform>().notNull(),
+  projectId: text('project_id').notNull(),
+  slug: text('slug').notNull(),
+  versionId: text('version_id').notNull(),
+  type: text('type').$type<PackEntryType>().notNull(),
+  side: text('side').$type<PackSide>().notNull(),
+  name: text('name').notNull(),
+  version: text('version').notNull(),
+  icon: text('icon'),
+  url: text('url'),
+  fileName: text('file_name').notNull(),
+  size: integer('size').notNull(),
+  sha1: text('sha1').notNull(),
+  sha512: text('sha512'),
+  downloadUrl: text('download_url'),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
+  explicit: integer('explicit', { mode: 'boolean' }).notNull(),
+  gameVersions: text('game_versions', { mode: 'json' }).$type<string[]>().notNull(),
+  loaders: text('loaders', { mode: 'json' }).$type<string[]>().notNull(),
+  dependencies: text('dependencies', { mode: 'json' }).$type<PackDependency[]>().notNull(),
+  createdAt: text('created_at').notNull(),
+}, (t) => [uniqueIndex('pack_entries_project_idx').on(t.packId, t.platform, t.projectId)])

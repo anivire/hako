@@ -15,7 +15,7 @@ const LATEST = { ru: 'Последняя', en: 'Latest' }
 
 const cache = new Map<string, { at: number; value: Promise<unknown> }>()
 
-function cachedJson<T>(url: string, load: (url: string) => Promise<T> = fetchJson): Promise<T> {
+export function cachedJson<T>(url: string, load: (url: string) => Promise<T> = fetchJson): Promise<T> {
   const hit = cache.get(url)
   if (hit && Date.now() - hit.at < TTL) return hit.value as Promise<T>
   const value = load(url)

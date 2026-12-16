@@ -12,6 +12,7 @@ import { useDebounced } from '../../lib/use-debounced'
 import { useText } from '../../lib/i18n'
 import { readStorage, writeStorage } from '../../lib/storage'
 import { GameIcon } from '../game-icon'
+import { PackImport, PackLink } from '../pack/server-link'
 
 const SORTS = ['name', 'recent', 'size', 'updates'] as const
 type Sort = (typeof SORTS)[number]
@@ -673,6 +674,7 @@ export function ServerAddons({ server, game }: { server: Server; game: GameTempl
         ) : null}
       </div>
       {data.modpack ? <ModpackLock server={server} /> : null}
+      {server.pack ? <PackLink server={{ ...server, pack: server.pack }} /> : !data.modpack && data.loader && server.addons === 'mods' ? <PackImport server={server} /> : null}
       {data.pack ? <PackSync server={server} modpack={data.modpack} stats={data.shared} /> : null}
       {view === 'installed' || !source || data.modpack ? (
         <Installed server={server} overview={data} />

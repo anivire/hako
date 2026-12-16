@@ -13,6 +13,8 @@ import { type AppEnv, requireAuth } from './lib/auth'
 import { dockerAvailable, dockerResources } from './runtime/instances'
 import { adminRoutes } from './routes/admin'
 import { authRoutes } from './routes/auth'
+import { packRoutes } from './routes/packs'
+import { jobOf } from './lib/jobs'
 import { gameRoutes, serverRoutes, shareRoutes } from './routes/servers'
 import { hostDisk } from './services/usage'
 
@@ -39,6 +41,8 @@ app.route('/api/admin', adminRoutes)
 app.route('/api/games', gameRoutes)
 app.route('/api/servers', serverRoutes)
 app.route('/api/share', shareRoutes)
+app.route('/api/packs', packRoutes)
+app.get('/api/jobs/:id', requireAuth, (c) => c.json(jobOf(c.req.param('id'), c.get('user').id)))
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
 
 if (env.webDist && fs.existsSync(env.webDist)) {

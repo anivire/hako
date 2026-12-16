@@ -31,6 +31,21 @@ import type {
   PortCheck,
   User,
   VariableOption,
+  JobInfo,
+  Pack,
+  PackCategory,
+  PackDiff,
+  PackEntryType,
+  PackLoader,
+  PackPlatform,
+  PackProjectDetails,
+  PackRetargetChange,
+  PackSearchResult,
+  PackSort,
+  PackRevision,
+  PackSummary,
+  PackUpdate,
+  PackVersion,
 } from '@hako/shared'
 import { MAX_UPLOAD_BYTES } from '@hako/shared'
 
@@ -43,6 +58,14 @@ export class ApiError extends Error {
   }
 }
 
+async function failure(res: Response): Promise<ApiError> {
+  let message = res.statusText
+  try {
+    message = ((await res.json()) as { error?: string }).error ?? message
+  } catch {}
+  return new ApiError(res.status, message)
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const raw = body instanceof Blob
   const res = await fetch(`/api${path}`, {
@@ -51,18 +74,16 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: body === undefined ? undefined : { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' },
     body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
   })
-  if (!res.ok) {
-    let message = res.statusText
-    try {
-      message = ((await res.json()) as { error?: string }).error ?? message
-    } catch {}
-    throw new ApiError(res.status, message)
-  }
+  if (!res.ok) throw await failure(res)
   return (await res.json()) as T
 }
 
 const get = <T>(path: string) => request<T>('GET', path)
-const at = (id: string) => `/servers/${encodeURIComponent(id)}`
+const PACK_SCOPE = 'pack-'
+export const packScope = (id: string) => `${PACK_SCOPE}${id}`
+const at = (id: string) => (id.startsWith(PACK_SCOPE) ? `/packs/${encodeURIComponent(id.slice(PACK_SCOPE.length))}` : `/servers/${encodeURIComponent(id)}`)
+const pk = (id: string) => `/packs/${encodeURIComponent(id)}`
+const proj = (id: string, platform: PackPlatform, project: string) => `${pk(id)}/project/${platform}/${encodeURIComponent(project)}`
 const p = (path: string) => `path=${encodeURIComponent(path)}`
 
 export const api = {
@@ -162,6 +183,52 @@ export const api = {
   installAddon: (id: string, source: string, projectId: string, versionId?: string) => request<{ installed: string[] }>('POST', `${at(id)}/addons`, { source, projectId, versionId }),
   toggleAddon: (id: string, path: string, enabled: boolean) => request<{ ok: true }>('PATCH', `${at(id)}/addons`, { path, enabled }),
   removeAddon: (id: string, path: string) => request<{ ok: true }>('DELETE', `${at(id)}/addons?${p(path)}`),
+
+  packs: () => get<PackSummary[]>('/packs'),
+  pack: (id: string) => get<Pack>(pk(id)),
+  createPack: (input: { name: string; minecraft: string; loader: PackLoader }) => request<Pack>('POST', '/packs', input),
+  updatePack: (id: string, input: { name?: string; description?: string; icon?: string | null; loaderVersion?: string | null }) => request<Pack>('PATCH', pk(id), input),
+  deletePack: (id: string) => request<{ ok: true }>('DELETE', pk(id)),
+  minecraftVersions: (snapshots: boolean) => get<string[]>(`/packs/minecraft-versions?snapshots=${snapshots}`),
+  packCategories: (type: PackEntryType) => get<PackCategory[]>(`/packs/categories/${type}`),
+  packIcon: (url: string) => `/api/packs/icon?url=${encodeURIComponent(url)}`,
+  loaderVersions: (id: string) => get<string[]>(`${pk(id)}/loader-versions`),
+  searchPack: (id: string, params: { q: string; type: PackEntryType; sort: PackSort; category: string; compatible: boolean; page: number; platforms: PackPlatform[] }) =>
+    get<PackSearchResult>(`${pk(id)}/search?${new URLSearchParams({ ...params, compatible: String(params.compatible), page: String(params.page), platforms: params.platforms.join(',') })}`),
+  packProject: (id: string, platform: PackPlatform, project: string) => get<PackProjectDetails>(proj(id, platform, project)),
+  packVersions: (id: string, platform: PackPlatform, project: string) => get<PackVersion[]>(`${proj(id, platform, project)}/versions`),
+  packChangelog: (id: string, platform: PackPlatform, project: string, version: string) => get<{ changelog: string | null }>(`${proj(id, platform, project)}/versions/${encodeURIComponent(version)}/changelog`),
+  addPackEntry: (id: string, platform: PackPlatform, projectId: string, versionId?: string) => request<{ pack: Pack; added: string[] }>('POST', `${pk(id)}/entries`, { platform, projectId, versionId }),
+  updatePackEntry: (id: string, entry: number, patch: { enabled?: boolean; pinned?: boolean; explicit?: boolean; side?: 'client' | 'server' | 'both'; versionId?: string }) => request<Pack>('PATCH', `${pk(id)}/entries/${entry}`, patch),
+  removePackEntries: (id: string, ids: number[]) => request<Pack>('POST', `${pk(id)}/entries/remove`, { ids }),
+  uploadPackJar: (id: string, entry: number, file: File) => request<Pack>('PUT', `${pk(id)}/entries/${entry}/file`, file),
+  packUpdates: (id: string) => get<PackUpdate[]>(`${pk(id)}/updates`),
+  packHistory: (id: string) => get<PackRevision[]>(`${pk(id)}/history`),
+  applyPackUpdates: (id: string, ids: number[]) => request<{ jobId: string }>('POST', `${pk(id)}/updates`, { ids }),
+  retargetPreview: (id: string, input: { minecraft: string; loader: PackLoader }) => request<{ changes: PackRetargetChange[] }>('POST', `${pk(id)}/retarget`, { ...input, apply: false }),
+  retargetPack: (id: string, input: { minecraft: string; loader: PackLoader }) => request<{ jobId: string }>('POST', `${pk(id)}/retarget`, { ...input, apply: true }),
+  bulkPackEntries: (id: string, ids: number[], patch: { enabled?: boolean; side?: 'client' | 'server' | 'both' }) => request<Pack>('POST', `${pk(id)}/entries/bulk`, { ids, patch }),
+  job: (id: string) => get<JobInfo>(`/jobs/${encodeURIComponent(id)}`),
+  exportPack: async (id: string, onProgress: (done: number, total: number) => void): Promise<Blob> => {
+    const res = await fetch(`/api${pk(id)}/export`, { credentials: 'same-origin' })
+    if (!res.ok) throw await failure(res)
+    const total = Number(res.headers.get('Content-Length')) || 0
+    const reader = res.body!.getReader()
+    const chunks: Uint8Array[] = []
+    let done = 0
+    for (;;) {
+      const next = await reader.read()
+      if (next.done) break
+      chunks.push(next.value)
+      done += next.value.length
+      onProgress(done, total)
+    }
+    return new Blob(chunks as BlobPart[], { type: res.headers.get('Content-Type') ?? 'application/zip' })
+  },
+  packDiff: (id: string, packId: string) => get<PackDiff>(`${at(id)}/pack/diff?pack=${encodeURIComponent(packId)}`),
+  syncPack: (id: string, packId: string) => request<{ jobId: string }>('POST', `${at(id)}/pack/sync`, { packId }),
+  importPack: (id: string) => request<{ jobId: string }>('POST', `${at(id)}/pack/import`),
+  unlinkPack: (id: string) => request<Server>('DELETE', `${at(id)}/pack`),
 
   consoleUrl: (id: string) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api${at(id)}/ws`,
 }

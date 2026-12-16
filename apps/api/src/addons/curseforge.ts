@@ -65,7 +65,7 @@ function remember(sha1: string, info: IdentifiedFile) {
   fs.writeFileSync(CACHE_FILE, JSON.stringify(cache))
 }
 
-async function cf<T>(url: string, body?: unknown): Promise<T> {
+export async function cf<T>(url: string, body?: unknown): Promise<T> {
   const key = curseforgeKey()
   if (!key) badRequest('CURSEFORGE_KEY_MISSING')
   const res = await fetch(`${API}${url}`, { method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined, headers: { 'x-api-key': key, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': env.userAgent }, signal: AbortSignal.timeout(20_000) }).catch(() => null)

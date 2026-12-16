@@ -27,6 +27,9 @@ export const keys = {
   addonSearch: (id: string, source: string, q: string) => ['addon-search', id, source, q] as const,
   users: ['users'] as const,
   invites: ['invites'] as const,
+  packs: ['packs'] as const,
+  pack: (id: string) => ['packs', id] as const,
+  packHistory: (id: string) => ['packs', id, 'history'] as const,
 }
 
 export function useMe() {
@@ -107,6 +110,13 @@ export function errorMessage(error: unknown, t: TFunction): string {
     FORBIDDEN: 'errors.forbidden',
     CURSEFORGE_KEY_MISSING: 'errors.curseforgeKeyMissing',
     CURSEFORGE_KEY_INVALID: 'errors.curseforgeKeyInvalid',
+    PACK_NOT_FOUND: 'packs.errors.notFound',
+    PACK_ENTRY_EXISTS: 'packs.errors.exists',
+    PACK_TYPE_UNSUPPORTED: 'packs.errors.type',
+    PACK_SERVER_UNSUPPORTED: 'packs.errors.server',
+    PACK_FILE_MISMATCH: 'packs.errors.mismatch',
+    PACK_UNKNOWN_LOADER: 'packs.errors.loader',
+    PACK_SYNC_RUNNING: 'packs.errors.busy',
   }
   const key = code ? map[code] : undefined
   return key ? t(key, { detail }) : error.message || t('common.error')

@@ -18,3 +18,12 @@ export function ProviderIcon({ id }: { id: ProviderId }) {
     </span>
   )
 }
+
+export function PlatformMark({ id, className }: { id: ProviderId; className?: string }) {
+  const icon = ICONS[id]
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={className ?? 'size-3.5 shrink-0'} fill="currentColor" style={icon.color ? { color: icon.color } : undefined}>
+      <path d={icon.path} />
+    </svg>
+  )
+}
