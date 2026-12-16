@@ -486,7 +486,8 @@ export async function newestVersions(entries: Candidate[], target: Target): Prom
       const res = await mrRequest<Record<string, MrVersion>>(`${MR}/version_files/update`, { hashes: chunk.map((e) => e.sha1), algorithm: 'sha1', game_versions: [target.minecraft], ...(loaders ? { loaders } : {}) })
       for (const e of chunk) {
         const v = res[e.sha1]
-        out.set(e.id, v ? { versionId: v.id, version: v.version_number } : null)
+        if (!v) out.set(e.id, null)
+        else if (v.version_type === 'release') out.set(e.id, { versionId: v.id, version: v.version_number })
       }
     }
   }
