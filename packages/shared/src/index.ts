@@ -395,6 +395,7 @@ export interface AddonVersion {
 }
 
 export interface AddonEntry {
+  fromPack?: boolean
   path: string
   fileName: string
   size: number

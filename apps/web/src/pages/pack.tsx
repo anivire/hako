@@ -118,41 +118,7 @@ function Actions({ pack, onDialog, onPack }: { pack: Pack; onDialog: (dialog: Di
 }
 
 function Builder({ pack, onPack, selected, setSelected }: { pack: Pack; onPack: (pack: Pack) => void; selected: Selection | null; setSelected: (selection: Selection | null) => void }) {
-  const { t } = useTranslation()
-  const wide = useWide()
-  const three = useColumnWidths('hako:pack-columns-3', [1, 1, 1.1])
-  const two = useColumnWidths('hako:pack-columns-2', [1, 1])
-  const columns = wide ? three : two
-  const details = selected ? <ProjectDetails key={`${selected.platform}:${selected.id}`} pack={pack} selection={selected} onPack={onPack} onSelect={setSelected} onClose={wide ? () => setSelected(null) : undefined} /> : null
-  return (
-    <div className="flex flex-col lg:relative lg:min-h-[36rem] lg:flex-1">
-      <div className="grid gap-4 lg:absolute lg:inset-0 lg:grid-rows-[minmax(0,1fr)] lg:gap-0 lg:[grid-template-columns:var(--cols)]" style={{ '--cols': columns.template } as CSSProperties}>
-        <div className="min-h-0 scrollbar-none lg:overflow-y-auto">
-          <PackContents pack={pack} onPack={onPack} onSelect={setSelected} selected={selected} />
-        </div>
-        <ColumnResizer columns={columns} index={0} label={t('packs.resize')} className="hidden lg:flex" />
-        <div className="min-h-0 scrollbar-none lg:overflow-y-auto">
-          <PackSearch pack={pack} onPack={onPack} onSelect={setSelected} selected={selected} />
-        </div>
-        {wide ? <ColumnResizer columns={columns} index={1} label={t('packs.resize')} className="hidden lg:flex" /> : null}
-        {wide ? (
-          details ? (
-            <div className="max-h-full min-h-0 self-start overflow-y-auto rounded-xl bg-surface p-4 scrollbar-none">{details}</div>
-          ) : (
-            <EmptyState className="h-full" title={t('packs.details.placeholderTitle')} description={t('packs.details.placeholder')} />
-          )
-        ) : (
-          <Dialog open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)}>
-            {selected ? (
-              <DialogContent title={<span className="sr-only">{t('packs.details.title')}</span>} className="w-[min(96vw,44rem)]">
-                <div className="px-6 pb-6">{details}</div>
-              </DialogContent>
-            ) : null}
-          </Dialog>
-        )}
-      </div>
-    </div>
-  )
+  return <CatalogColumns pack={pack} onPack={onPack} selected={selected} setSelected={setSelected} contents={<PackContents pack={pack} onPack={onPack} onSelect={setSelected} selected={selected} />} />
 }
 
 function Overrides({ pack }: { pack: Pack }) {

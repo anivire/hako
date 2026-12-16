@@ -11,7 +11,12 @@ import { errorMessage, keys } from '../../lib/queries'
 import { useDebounced } from '../../lib/use-debounced'
 import { useText } from '../../lib/i18n'
 import { readStorage, writeStorage } from '../../lib/storage'
+import { TLink } from '../transition-link'
+import { PlatformMark } from '../provider-icon'
 import { GameIcon } from '../game-icon'
+import { CatalogColumns } from '../pack/catalog-columns'
+import type { Selection } from '../pack/contents'
+import type { ServerCatalog } from '../pack/search'
 import { PackImport, PackLink } from '../pack/server-link'
 
 const SORTS = ['name', 'recent', 'size', 'updates'] as const
@@ -344,6 +349,30 @@ function VersionMenu({ server, source, project, onPick, disabled }: { server: Se
       </DropdownMenuContent>
     </DropdownMenu>
   )
+}
+
+function ServerPicker({ catalog }: { catalog: ServerCatalog }) {
+  const [selected, setSelected] = useState<Selection | null>(null)
+  return <CatalogColumns pack={catalog} selected={selected} setSelected={setSelected} />
+}
+
+function serverCatalog(server: Server, data: AddonsOverview): ServerCatalog | null {
+  const loader = PACK_LOADERS.find((value) => value === data.loader?.toLowerCase())
+  const platforms = PACK_PLATFORMS.filter((p) => data.sources.some((source) => source.id === p && !source.missing))
+  if (!loader || !data.gameVersion || !platforms.length || server.addons !== 'mods') return null
+  return {
+    id: 'catalog',
+    serverId: server.id,
+    loader,
+    minecraft: data.gameVersion,
+    platforms,
+    entries: data.entries.flatMap((entry) => {
+      const platform = PACK_PLATFORMS.find((p) => p === entry.source)
+      if (!platform || !entry.projectId) return []
+      const slug = entry.url?.split('/').filter(Boolean).at(-1) || `${platform}:${entry.projectId}`
+      return [{ platform, projectId: entry.projectId, slug, icon: entry.icon, version: entry.version, versionId: entry.versionId, type: 'mod' as const, side: entry.side, fromPack: entry.fromPack }]
+    }),
+  }
 }
 
 function Catalog({ server, source, overview }: { server: Server; source: AddonSourceInfo; overview: AddonsOverview }) {

@@ -280,15 +280,20 @@ export function SyncDialog({ serverId, packId, packName, open, onOpenChange, onS
   const { t } = useTranslation()
   const client = useQueryClient()
   const [job, setJob] = useState<JobInfo | null>(null)
+  const [importLocal, setImportLocal] = useState(false)
   const diff = useQuery({ queryKey: ['pack-diff', serverId, packId], queryFn: () => api.packDiff(serverId, packId), enabled: open, gcTime: 0 })
+  const mutationKey = ['pack-sync', serverId]
+  const syncing = useIsMutating({ mutationKey, exact: true }) > 0
   const sync = useMutation({
-    mutationFn: () => runJob<{ server: Server; skipped: string[] }>(api.syncPack(serverId, packId), setJob),
+    mutationKey,
+    mutationFn: () => runPackJob<{ server: Server; skipped: string[] }>(t('packs.sync.title', { name: packName }), () => api.syncPack(serverId, packId, importLocal), setJob),
     onSuccess: ({ server, skipped }) => {
       client.setQueryData(keys.server(serverId), server)
       void client.invalidateQueries({ queryKey: keys.servers, exact: true })
       void client.invalidateQueries({ queryKey: keys.addons(serverId) })
       void client.invalidateQueries({ queryKey: keys.packs })
       void client.invalidateQueries({ queryKey: ['files', serverId] })
+      void client.invalidateQueries({ queryKey: ['pack-diff', serverId] })
       if (skipped.length) toast.error(t('packs.sync.skipped', { names: skipped.join(', ') }))
       else toast.success(t('packs.sync.done'))
       onSynced?.(server)

@@ -83,6 +83,8 @@ const PACK_SCOPE = 'pack-'
 export const packScope = (id: string) => `${PACK_SCOPE}${id}`
 const at = (id: string) => (id.startsWith(PACK_SCOPE) ? `/packs/${encodeURIComponent(id.slice(PACK_SCOPE.length))}` : `/servers/${encodeURIComponent(id)}`)
 const pk = (id: string) => `/packs/${encodeURIComponent(id)}`
+type CatalogTarget = { id: string; loader: string; minecraft: string; serverId?: string }
+const catalogQuery = (target: CatalogTarget): Record<string, string> => target.serverId ? { loader: target.loader, minecraft: target.minecraft } : {}
 const proj = (id: string, platform: PackPlatform, project: string) => `${pk(id)}/project/${platform}/${encodeURIComponent(project)}`
 const p = (path: string) => `path=${encodeURIComponent(path)}`
 

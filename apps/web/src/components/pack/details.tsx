@@ -33,8 +33,10 @@ function Changelog({ pack, selection, version }: { pack: Pack; selection: Select
   return text ? <RichText source={text} format={version.format} className="rounded-lg bg-inset p-3 text-[0.8125rem] dark:bg-foreground/[0.04]" /> : <p className="px-1 text-xs text-muted-foreground">{t('packs.details.noChangelog')}</p>
 }
 
-function Versions({ pack, selection, versions, current, onUse, busy }: { pack: Pack; selection: Selection; versions: PackVersion[]; current: string | null; onUse: (versionId: string) => void; busy: string | null }) {
+function Versions({ pack, selection, versions, current, onUse, busy }: { pack: Catalog; selection: Selection; versions: PackVersion[]; current: string | null; onUse: (versionId: string) => void; busy: string | null }) {
   const { t, i18n } = useTranslation()
+  const local = 'serverId' in pack
+  const locked = local && (!pack.platforms.includes(selection.platform) || pack.entries.some((e) => e.platform === selection.platform && e.projectId === selection.id && e.fromPack))
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState<string | null>(current)
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' })
@@ -79,8 +81,8 @@ function Versions({ pack, selection, versions, current, onUse, busy }: { pack: P
                 {t('packs.details.current')}
               </Badge>
             ) : (
-              <Button size="sm" variant="secondary" className="shrink-0" loading={busy === v.id} disabled={Boolean(busy)} onClick={() => onUse(v.id)}>
-                {current ? t('packs.details.use') : t('packs.add')}
+              <Button size="sm" variant="secondary" className="shrink-0" loading={busy === v.id} disabled={Boolean(busy) || locked || (local && (!v.compatible || v.manual))} onClick={() => onUse(v.id)}>
+                {current ? t('packs.details.use') : t('serverId' in pack ? 'addons.install' : 'packs.add')}
               </Button>
             )}
           </div>
@@ -107,15 +109,15 @@ function DependencyList({ pack, title, deps, onSelect, onAdd, busy }: { pack: Pa
       {deps.map((d) => {
         const have = pack.entries.find((e) => satisfies(e, d))
         const missing = !have && d.kind === 'required'
-        const status = d.kind === 'incompatible' ? (have ? t('packs.details.conflict') : t('packs.details.notInPack')) : have ? have.version : missing ? t('packs.details.missingDep') : t('packs.details.notInPack')
+        const status = d.kind === 'incompatible' ? (have ? t('packs.details.conflict') : t('serverId' in pack ? 'addons.notInstalled' : 'packs.details.notInPack')) : have ? have.version : missing ? t('serverId' in pack ? 'addons.missingRequired' : 'packs.details.missingDep') : t('serverId' in pack ? 'addons.notInstalled' : 'packs.details.notInPack')
         return (
           <div key={`${d.platform}:${d.projectId}`} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-muted">
             <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left" onClick={() => onSelect({ platform: d.platform, id: d.projectId })}>
               <ProjectIcon src={have?.icon ?? null} type={have?.type ?? 'mod'} className={cn('size-8', !have && 'opacity-60')} />
               <span className="min-w-0 flex-1">
                 <span className={cn('flex items-center gap-1.5 text-sm', !have && !missing && 'text-muted-foreground')}>
-                  <span className="truncate font-medium">{d.name}</span>
                   <PlatformMark id={d.platform} />
+                  <span className="truncate font-medium">{d.name}</span>
                 </span>
                 <span className={cn('flex items-center gap-1 truncate text-xs', missing || (have && d.kind === 'incompatible') ? 'text-danger' : 'text-subtle-foreground')}>
                   {missing ? <RiErrorWarningFill className="size-3.5 shrink-0" /> : null}
@@ -124,14 +126,14 @@ function DependencyList({ pack, title, deps, onSelect, onAdd, busy }: { pack: Pa
               </span>
             </button>
             {have && d.kind !== 'incompatible' ? (
-              <Tooltip content={t('packs.inPack')}>
-                <span role="img" aria-label={t('packs.inPack')} className="grid size-8 shrink-0 place-items-center rounded-md bg-success-soft text-success [&_svg]:size-3.5">
+              <Tooltip content={t('serverId' in pack ? 'addons.installed' : 'packs.inPack')}>
+                <span role="img" aria-label={t('serverId' in pack ? 'addons.installed' : 'packs.inPack')} className="grid size-8 shrink-0 place-items-center rounded-md bg-success-soft text-success [&_svg]:size-3.5">
                   <RiCheckFill />
                 </span>
               </Tooltip>
-            ) : !have && onAdd && d.kind !== 'incompatible' ? (
-              <Tooltip content={t('packs.add')}>
-                <Button size="icon-sm" variant={missing ? 'accent' : undefined} className="shrink-0" aria-label={t('packs.add')} loading={busy === d.projectId} onClick={() => onAdd(d)}>
+            ) : !have && onAdd && d.kind !== 'incompatible' && (!('serverId' in pack) || pack.platforms.includes(d.platform)) ? (
+              <Tooltip content={t('serverId' in pack ? 'addons.install' : 'packs.add')}>
+                <Button size="icon-sm" variant={missing ? 'accent' : undefined} className="shrink-0" aria-label={t('serverId' in pack ? 'addons.install' : 'packs.add')} loading={busy === d.projectId} onClick={() => onAdd(d)}>
                   <RiAddFill />
                 </Button>
               </Tooltip>
@@ -265,8 +267,8 @@ export function ProjectDetails({ pack, selection, onPack, onSelect, onClose }: {
   if (project.error) return <EmptyState title={errorMessage(project.error, t)} />
   const p = project.data
   const used = versions.data?.find((v) => v.id === entry?.versionId) ?? versions.data?.find((v) => v.compatible && v.channel === 'release') ?? versions.data?.find((v) => v.compatible)
-  const deps = (entry?.dependencies ?? used?.dependencies ?? []).map((d) => dependencyFor(d, pack.loader))
-  const dependents = entry ? requiredBy(pack.entries, entry) : []
+  const deps = ((entry && 'dependencies' in entry ? entry.dependencies : undefined) ?? used?.dependencies ?? []).map((d) => dependencyFor(d, pack.loader))
+  const dependents = entry && 'dependencies' in entry && !('serverId' in pack) ? requiredBy(pack.entries, entry) : []
   const busyVersion = change.isPending ? (change.variables ?? null) : add.isPending && add.variables?.projectId === selection.id ? (add.variables.versionId ?? null) : null
   const busyDep = add.isPending ? (add.variables?.projectId ?? null) : null
   const tabs = [
@@ -300,7 +302,7 @@ export function ProjectDetails({ pack, selection, onPack, onSelect, onClose }: {
         ) : versions.error ? (
           <EmptyState title={errorMessage(versions.error, t)} />
         ) : (
-          <Versions pack={pack} selection={selection} versions={versions.data} current={entry?.versionId ?? null} busy={busyVersion} onUse={(versionId) => (entry ? change.mutate(versionId) : add.mutate({ platform: selection.platform, projectId: selection.id, versionId }))} />
+          <Versions pack={pack} selection={selection} versions={versions.data} current={entry?.versionId ?? null} busy={busyVersion} onUse={(versionId) => (entry && !('serverId' in pack) ? change.mutate(versionId) : add.mutate({ platform: selection.platform, projectId: selection.id, versionId }))} />
         )
       ) : null}
       {tab === 'dependencies' ? (
