@@ -168,7 +168,8 @@ async function cached(key: string, build: (tmp: string) => Promise<Stored>): Pro
     stored = await job
   }
   const { overrides, ...rest } = stored
-  return { ...rest, dirs: overrides.map((o) => path.join(dir, o)) }
+  const dirs = overrides.map((o) => path.join(dir, o))
+  return { ...rest, dirs: (await Promise.all(dirs.map((d) => fs.stat(d).then((st) => st.isDirectory(), () => false)))).flatMap((ok, i) => (ok ? [dirs[i]!] : [])) }
 }
 
 export function uploadedMrpack(server: ServerRow): string | null {
