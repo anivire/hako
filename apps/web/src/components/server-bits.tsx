@@ -9,13 +9,13 @@ const TONES: Record<ServerStatus, 'success' | 'warning' | 'neutral'> = {
   offline: 'neutral',
 }
 
-export function StatusBadge({ status }: { status: ServerStatus }) {
+export function StatusBadge({ status, sleeping }: { status: ServerStatus; sleeping?: boolean }) {
   const { t } = useTranslation()
-  const tone = TONES[status]
+  const tone = sleeping && status === 'offline' ? 'info' : TONES[status]
   return (
     <Badge variant={tone} size="md">
       <StatusDot tone={tone} pulse={status === 'starting' || status === 'stopping'} />
-      {t(`status.${status}`)}
+      {tone === 'info' ? t('status.sleeping') : t(`status.${status}`)}
     </Badge>
   )
 }

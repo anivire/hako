@@ -22,7 +22,8 @@ import { optionSource } from '../options'
 import { type AppEnv, requireAuth } from '../lib/auth'
 import { badRequest, notFound } from '../lib/http'
 import { parseBody } from '../lib/validate'
-import { type ServerRow, dockerPublishedPorts, dockerResources, hostPortFree, instance, quickStats, runningCommand, serverDir, serverPorts, startedAtOf, statusOf, versionOf } from '../runtime/instances'
+import { type ServerRow, dockerPublishedPorts, dockerResources, hostPortFree, instance, quickStats, runningCommand, crashOf, serverDir, serverPorts, sleepingOf, startedAtOf, statusOf, versionOf } from '../runtime/instances'
+import { crashReport, shareCrash } from '../services/crash'
 import { addPlayer, kickPlayer, readPlayers, removePlayer, roster } from '../services/players'
 import { diskUsage } from '../services/usage'
 import { deleteWorld, downloadWorld, listWorlds, selectWorld, uploadWorld } from '../services/worlds'
@@ -54,9 +55,14 @@ function packJob<T>(c: { get: (key: 'user') => { id: number } }, server: ServerR
   return startJob(c.get('user').id, (progress) => actor.run(c.get('user').id, () => run(progress)).finally(() => packBusy.delete(server.id)))
 }
 
+function publicCrash(id: string): Server['crash'] {
+  const crash = crashOf(id)
+  return crash && { at: crash.at, code: crash.code }
+}
+
 function toServer(row: ServerRow, access: ServerAccess): Server {
   const game = requireGame(row.game)
-  return { id: row.id, name: row.name, game: row.game, memory: row.memory, cpu: row.cpu ?? null, icon: row.icon, variables: row.variables, ports: serverPorts(row, game), status: statusOf(row.id), startedAt: startedAtOf(row.id), version: versionOf(row.id), addons: addonKind(row), address: game.address ? interpolate(game.address, { ...Object.fromEntries(game.variables.map((v) => [v.key, v.default])), ...row.variables }).trim() || null : null, updates: updatesOf(row.id), pack: serverPack(row), access, ownerId: row.ownerId, createdAt: row.createdAt }
+  return { id: row.id, name: row.name, game: row.game, memory: row.memory, cpu: row.cpu ?? null, icon: row.icon, variables: row.variables, ports: serverPorts(row, game), status: statusOf(row.id), startedAt: startedAtOf(row.id), version: versionOf(row.id), addons: addonKind(row), address: game.address ? interpolate(game.address, { ...Object.fromEntries(game.variables.map((v) => [v.key, v.default])), ...row.variables }).trim() || null : null, updates: updatesOf(row.id), sleeping: sleepingOf(row.id), crash: publicCrash(row.id), pack: serverPack(row), access, ownerId: row.ownerId, createdAt: row.createdAt }
 }
 
 async function checkPorts(requested: Record<string, number>, game: ReturnType<typeof requireGame>): Promise<PortCheck[]> {
@@ -269,6 +275,12 @@ export const serverRoutes = new Hono<ServerEnv>()
     const server = c.get('server')
     return c.json({ command: statusOf(server.id) === 'offline' ? null : await runningCommand(server.id) })
   })
+  .get('/:id/crash', async (c) => c.json(await crashReport(c.get('server'))))
+  .delete('/:id/crash', (c) => {
+    instance(c.get('server').id).dismissCrash()
+    return c.json({ ok: true })
+  })
+  .post('/:id/crash/share', async (c) => c.json({ url: await shareCrash(c.get('server')) }))
   .get('/:id/usage', async (c) => c.json({ bytes: await diskUsage(c.get('server').id) }))
   .route('/:id/files', fileRoutes<ServerEnv>((c) => serverDir(c.get('server').id)))
   .get('/:id/backups', async (c) => c.json(await backupsOverview(c.get('server'))))

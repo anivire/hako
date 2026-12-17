@@ -73,6 +73,7 @@ export function errorMessage(error: unknown, t: TFunction): string {
     CPU_TOO_HIGH: 'errors.cpuHigh',
     GAME_UNKNOWN: 'errors.gameUnknown',
     SERVER_OFFLINE: 'errors.offline',
+    SHARE_FAILED: 'crash.shareFailed',
     SERVER_RUNNING: 'errors.running',
     BACKUP_RUNNING: 'errors.backupRunning',
     SCHEDULE_RUNNING: 'errors.scheduleRunning',

@@ -162,6 +162,21 @@ export const en: Messages = {
     starting: 'Starting',
     running: 'Running',
     stopping: 'Stopping',
+    sleeping: 'Sleeping',
+  },
+  crash: {
+    title: 'The server crashed',
+    code: 'code {{code}}',
+    noDetails: 'There is no crash report. Check the last lines of the console.',
+    suspects: 'Possible culprits',
+    disable: 'Disable',
+    disabled: 'Mod disabled. Start the server again',
+    openReport: 'Open report',
+    share: 'Share log',
+    shareHint: 'Uploads the report to mclo.gs and opens a public link',
+    shared: 'Link copied',
+    shareFailed: 'Could not upload the log to mclo.gs',
+    dismiss: 'Dismiss',
   },
   errors: {
     playerNotFound: 'There is no Minecraft player with this name',
@@ -281,6 +296,7 @@ export const en: Messages = {
     emptyHint: 'Create your first one with the New server button',
   },
   server: {
+    stopSleepingHint: 'Turn off completely: the server stops waking up when players join',
     copied: 'Address copied',
     start: 'Start',
     restart: 'Restart',
@@ -435,6 +451,7 @@ export const en: Messages = {
     send: 'Send',
   },
   console: {
+    mspt: 'MSPT {{value}} ms',
     memoryAfterRestart: '{{size}} after restart',
     resize: 'Resize the console',
     resizeHint: 'Drag to change the height. Double-click to reset',

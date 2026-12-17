@@ -53,7 +53,7 @@ export function useServerSocket(id: string): ServerSocket {
           setStats((prev) => [...prev, message.stats].slice(-SAMPLES))
         } else {
           const previous = client.getQueryData<Server>(keys.server(id))?.status
-          client.setQueryData<Server>(keys.server(id), (s) => (s ? { ...s, status: message.status, startedAt: message.startedAt } : s))
+          client.setQueryData<Server>(keys.server(id), (s) => (s ? { ...s, status: message.status, startedAt: message.startedAt, sleeping: message.sleeping, crash: message.crash } : s))
           if (previous && previous !== message.status) {
             client.invalidateQueries({ queryKey: keys.servers, exact: true })
             if (previous === 'starting') {

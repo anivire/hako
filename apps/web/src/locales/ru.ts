@@ -160,6 +160,21 @@ export const ru = {
     starting: 'Запускается',
     running: 'Работает',
     stopping: 'Останавливается',
+    sleeping: 'Спит',
+  },
+  crash: {
+    title: 'Сервер упал',
+    code: 'код {{code}}',
+    noDetails: 'Отчёта о сбое нет. Посмотрите последние строки консоли.',
+    suspects: 'Возможные виновники',
+    disable: 'Отключить',
+    disabled: 'Мод отключён. Запустите сервер ещё раз',
+    openReport: 'Открыть отчёт',
+    share: 'Поделиться логом',
+    shareHint: 'Загрузит отчёт на mclo.gs и откроет публичную ссылку',
+    shared: 'Ссылка скопирована',
+    shareFailed: 'Не удалось загрузить лог на mclo.gs',
+    dismiss: 'Скрыть',
   },
   errors: {
     playerNotFound: 'Игрока Minecraft с таким ником нет',
@@ -279,6 +294,7 @@ export const ru = {
     emptyHint: 'Создайте первый сервер кнопкой «Новый сервер»',
   },
   server: {
+    stopSleepingHint: 'Выключить полностью: сервер перестанет просыпаться, когда заходят игроки',
     copied: 'Адрес скопирован',
     start: 'Запустить',
     restart: 'Перезапустить',
@@ -433,6 +449,7 @@ export const ru = {
     send: 'Отправить',
   },
   console: {
+    mspt: 'MSPT {{value}} мс',
     memoryAfterRestart: 'после перезапуска {{size}}',
     resize: 'Изменить высоту консоли',
     resizeHint: 'Потяните, чтобы изменить высоту. Двойной клик — вернуть как было',

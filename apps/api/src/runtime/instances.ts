@@ -1,15 +1,18 @@
 import { eq } from 'drizzle-orm'
 import { syncBeforeStart } from '../packs/sync'
 import { PlayerTracker } from './players'
+import { SLEEP_IMAGE, SLEEP_PORT, WAKE_SCRIPTS } from './sleep'
+import { TickProbe } from './tick'
+import { backupBusy } from '../services/backups'
 import { curseforgeKey } from '../services/settings'
 import fs from 'node:fs'
 import dgram from 'node:dgram'
 import http from 'node:http'
 import net from 'node:net'
 import path from 'node:path'
-import type { Duplex } from 'node:stream'
+import { type Duplex, PassThrough } from 'node:stream'
 import Docker from 'dockerode'
-import { type ConsoleMessage, type GameTemplate, type PowerAction, type ServerStatus, builtinVariables, variableVisible } from '@hako/shared'
+import { type ConsoleMessage, type GameTemplate, type PowerAction, type ServerCrash, type ServerStatus, builtinVariables, variableVisible } from '@hako/shared'
 import { db } from '../db/client'
 import { servers } from '../db/schema'
 import { env } from '../env'
@@ -20,6 +23,7 @@ type Listener = (message: ConsoleMessage) => void
 
 const docker = new Docker({ socketPath: env.dockerSocket })
 const LABEL = 'hako.server'
+const SLEEP_LABEL = 'hako.sleep'
 const HISTORY_CHARS = 100_000
 const instances = new Map<string, Instance>()
 
@@ -29,6 +33,22 @@ export function serverDir(id: string) {
 
 function containerName(id: string) {
   return `hako-${id}`
+}
+
+function sleeperName(id: string) {
+  return `hako-${id}-sleep`
+}
+
+function loadRow(id: string): ServerRow | undefined {
+  return db.select().from(servers).where(eq(servers.id, id)).get()
+}
+
+function reportSince(dir: string, since: number): boolean {
+  try {
+    return fs.readdirSync(dir).some((name) => name.endsWith('.txt') && fs.statSync(path.join(dir, name)).mtimeMs >= since - 5000)
+  } catch {
+    return false
+  }
 }
 
 export function mapProvider(server: ServerRow, game: GameTemplate) {
@@ -132,9 +152,9 @@ function attachSocket(id: string): Promise<Duplex> {
   })
 }
 
-async function removeContainer(id: string) {
+async function removeContainer(id: string, name = containerName(id)) {
   try {
-    await docker.getContainer(containerName(id)).remove({ force: true })
+    await docker.getContainer(name).remove({ force: true })
   } catch {}
 }
 
@@ -155,13 +175,20 @@ class Instance {
 
   private render: { id: string; command: string } | null = null
   private cpuCores: number | null = null
+  sleeping = false
+  crash: (ServerCrash & { since: number; log: string }) | null = null
+  private runLog = ''
+  private runSince = 0
+  private intended = false
+  private idle: ReturnType<typeof setTimeout> | undefined
+  private tick: TickProbe | null = null
 
   constructor(readonly id: string) {}
 
   subscribe(listener: Listener) {
     this.listeners.add(listener)
     listener({ type: 'history', data: this.history })
-    listener({ type: 'status', status: this.status, startedAt: this.startedAt })
+    listener(this.statusMessage())
     if (this.players) listener({ type: 'players', players: this.players.list })
     this.syncStats()
     return () => {
@@ -172,10 +199,92 @@ class Instance {
 
   power(action: PowerAction, server: ServerRow) {
     if (action === 'kill') return this.kill()
-    const run = () => (action === 'start' ? this.start(server) : action === 'stop' ? this.stop(server) : this.stop(server).then(() => this.start(server)))
+    return this.enqueue(() => (action === 'start' ? this.start(server) : action === 'stop' ? this.stop(server) : this.stop(server).then(() => this.start(server))))
+  }
+
+  private enqueue(run: () => Promise<unknown>) {
     const next = this.queue.then(run, run)
     this.queue = next.catch(() => {})
     return next
+  }
+
+  private statusMessage(): ConsoleMessage {
+    return { type: 'status', status: this.status, startedAt: this.startedAt, sleeping: this.sleeping, crash: this.crash && { at: this.crash.at, code: this.crash.code } }
+  }
+
+  dismissCrash() {
+    this.crash = null
+    this.emit(this.statusMessage())
+  }
+
+  private checkIdle() {
+    clearTimeout(this.idle)
+    this.idle = undefined
+    if (this.status !== 'running' || !this.game?.sleep || !this.players || this.players.list.length) return
+    const row = loadRow(this.id)
+    const minutes = row ? Number(interpolate(this.game.sleep.minutes, row.variables)) : 0
+    if (minutes > 0) this.idle = setTimeout(() => this.goToSleep(), minutes * 60_000)
+  }
+
+  private goToSleep() {
+    void this.enqueue(async () => {
+      const row = loadRow(this.id)
+      if (!row || this.status !== 'running' || this.players?.list.length) return
+      this.notice('nobody is online, going to sleep')
+      await this.stop(row)
+      if ((this.status as ServerStatus) === 'offline') await this.openSleeper(row)
+    })
+  }
+
+  private async openSleeper(server: ServerRow) {
+    const game = serverGame(server)
+    const port = game && serverPorts(server, game).find((p) => p.protocol === 'tcp')
+    if (!game?.sleep || !port) return
+    try {
+      await ensureImage(SLEEP_IMAGE, this.log)
+      await removeContainer(this.id, sleeperName(this.id))
+      const vars = templateVars(server, game)
+      const container = await docker.createContainer({
+        name: sleeperName(this.id),
+        Image: SLEEP_IMAGE,
+        Cmd: ['node', '-e', WAKE_SCRIPTS[game.sleep.wake]],
+        Env: [`MOTD=${interpolate(game.sleep.motd, vars)}`, `KICK=${interpolate(game.sleep.kick, vars)}`],
+        Labels: { [SLEEP_LABEL]: this.id },
+        ExposedPorts: { [`${SLEEP_PORT}/tcp`]: {} },
+        HostConfig: { PortBindings: { [`${SLEEP_PORT}/tcp`]: [{ HostPort: String(port.host) }] }, Memory: 64 * 1024 * 1024, RestartPolicy: { Name: 'unless-stopped' } },
+      })
+      await container.start()
+      this.notice('sleeping until a player joins')
+      this.adoptSleeper(container)
+    } catch (e) {
+      this.notice(`could not go to sleep: ${e instanceof Error ? e.message : e}`)
+      await removeContainer(this.id, sleeperName(this.id))
+    }
+  }
+
+  adoptSleeper(container: Docker.Container) {
+    this.sleeping = true
+    this.emit(this.statusMessage())
+    container
+      .wait()
+      .then((result: { StatusCode?: number }) => {
+        if (!this.sleeping || result.StatusCode !== 0) return
+        void this.enqueue(async () => {
+          const row = loadRow(this.id)
+          if (!this.sleeping || !row) return
+          this.notice('a player is joining, waking up')
+          if (backupBusy(this.id)) return this.openSleeper(row)
+          await this.start(row)
+        })
+      })
+      .catch(() => {})
+  }
+
+  private async removeSleeper() {
+    const was = this.sleeping
+    this.sleeping = false
+    await removeContainer(this.id, sleeperName(this.id))
+    if (was) this.emit(this.statusMessage())
   }
 
   command(text: string) {
@@ -220,6 +329,7 @@ class Instance {
     try {
       const info = await container.inspect()
       this.startedAt = info.State.StartedAt || null
+      this.runSince = Date.parse(info.State.StartedAt) || Date.now()
       this.cpuCores = info.HostConfig.NanoCpus ? info.HostConfig.NanoCpus / 1e9 : null
     } catch {}
     this.setStatus('running')
@@ -245,14 +355,19 @@ class Instance {
     if (status === 'offline') this.startedAt = null
     else if (this.status === 'offline' && !this.startedAt) this.startedAt = new Date().toISOString()
     this.status = status
-    this.emit({ type: 'status', status, startedAt: this.startedAt })
+    this.emit(this.statusMessage())
     this.syncStats()
+    this.checkIdle()
   }
 
   private log = (data: string) => {
     this.history = (this.history + data).slice(-HISTORY_CHARS)
+    this.runLog = (this.runLog + data).slice(-HISTORY_CHARS)
     this.emit({ type: 'log', data })
-    if (this.players?.feed(data)) this.emit({ type: 'players', players: this.players.list })
+    if (this.players?.feed(data)) {
+      this.emit({ type: 'players', players: this.players.list })
+      this.checkIdle()
+    }
     const pattern = this.game?.console.version
     if (pattern && this.status === 'starting') {
       this.versionTail = (this.versionTail + data).slice(-4096)
@@ -286,21 +401,32 @@ class Instance {
   }
 
   private watchExit(container: Docker.Container) {
+    this.intended = false
+    let code: number | null = null
     this.exited = container
       .wait()
-      .then((result: { StatusCode?: number }) => this.log(`\r\n[hako] server stopped with code ${result.StatusCode ?? '?'}\r\n`))
+      .then((result: { StatusCode?: number }) => {
+        code = result.StatusCode ?? null
+        this.log(`\r\n[hako] server stopped with code ${result.StatusCode ?? '?'}\r\n`)
+      })
       .catch(() => {})
       .finally(() => {
         this.stdin?.destroy()
         this.stdin = null
+        const reports = this.game?.crash?.reports
+        if (!this.intended && this.status !== 'stopping' && (code !== 0 || (reports && reportSince(path.join(serverDir(this.id), reports), this.runSince)))) this.crash = { at: new Date().toISOString(), code, since: this.runSince, log: this.runLog }
         this.setStatus('offline')
       })
   }
 
   private async start(server: ServerRow) {
     if (this.status !== 'offline') return
+    this.crash = null
+    this.runLog = ''
+    this.runSince = Date.now()
     this.setStatus('starting')
     try {
+      await this.removeSleeper()
       server = await syncBeforeStart(server)
       const game = serverGame(server)
       if (!game) throw new Error('GAME_UNKNOWN')
@@ -389,7 +515,8 @@ class Instance {
   }
 
   private async stop(server: ServerRow) {
-    if (this.status === 'offline') return
+    if (this.status === 'offline') return this.removeSleeper()
+    this.intended = true
     const game = serverGame(server)
     const timeout = game?.stop.timeout ?? 60
     this.setStatus('stopping')
@@ -405,7 +532,8 @@ class Instance {
   }
 
   private async kill() {
-    if (this.status === 'offline') return
+    if (this.status === 'offline') return this.removeSleeper()
+    this.intended = true
     try {
       await docker.getContainer(containerName(this.id)).kill()
     } catch {}
@@ -419,6 +547,23 @@ class Instance {
       ;(this.stats as NodeJS.ReadableStream & { destroy?: () => void }).destroy?.()
       this.stats = null
     }
+    const spec = want && this.status === 'running' ? this.game?.tick : undefined
+    if (spec && !this.tick) this.tick = new TickProbe(spec, (onData) => this.execStream(spec.exec, onData))
+    if (!spec && this.tick) {
+      this.tick.close()
+      this.tick = null
+    }
+  }
+
+  private async execStream(cmd: string[], onData: (text: string) => void): Promise<Duplex> {
+    const exec = await docker.getContainer(containerName(this.id)).exec({ Cmd: cmd, AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false })
+    const stream = await exec.start({ hijack: true, stdin: true })
+    const out = new PassThrough()
+    out.setEncoding('utf8')
+    out.on('data', onData)
+    docker.modem.demuxStream(stream, out, out)
+    stream.on('close', () => out.destroy())
+    return stream
   }
 
   private async openStats() {
@@ -459,7 +604,7 @@ class Instance {
     const nets = Object.values(s.networks ?? {})
     const rx = nets.reduce((sum, n) => sum + n.rx_bytes, 0)
     const tx = nets.reduce((sum, n) => sum + n.tx_bytes, 0)
-    this.emit({ type: 'stats', stats: { at: Date.now(), cpu, memory: Math.max(0, (s.memory_stats.usage ?? 0) - cache), memoryLimit: s.memory_stats.limit ?? 0, cpuLimit, rx, tx } })
+    this.emit({ type: 'stats', stats: { at: Date.now(), tick: this.tick?.latest ?? null, cpu, memory: Math.max(0, (s.memory_stats.usage ?? 0) - cache), memoryLimit: s.memory_stats.limit ?? 0, cpuLimit, rx, tx } })
   }
 }
 
@@ -545,6 +690,14 @@ export function startedAtOf(id: string): string | null {
   return instances.get(id)?.startedAt ?? null
 }
 
+export function sleepingOf(id: string): boolean {
+  return instances.get(id)?.sleeping ?? false
+}
+
+export function crashOf(id: string) {
+  return instances.get(id)?.crash ?? null
+}
+
 export async function runningCommand(id: string): Promise<string | null> {
   try {
     const top = (await docker.getContainer(containerName(id)).top()) as { Titles: string[]; Processes: string[][] }
@@ -617,6 +770,15 @@ export async function recoverInstances() {
         target.replayPlayers()
         await target.adopt(container)
       }
+    }
+    for (const info of await docker.listContainers({ all: true, filters: { label: [SLEEP_LABEL] } })) {
+      const id = info.Labels[SLEEP_LABEL]
+      const container = docker.getContainer(info.Id)
+      if (id && known.has(id) && info.State === 'running') {
+        const row = loadRow(id)
+        instance(id).useGame(row ? serverGame(row) : undefined)
+        instance(id).adoptSleeper(container)
+      } else await container.remove({ force: true }).catch(() => {})
     }
   } catch (e) {
     console.error(`[hako] docker is unavailable at ${env.dockerSocket}: ${e instanceof Error ? e.message : e}`)

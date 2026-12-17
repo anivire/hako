@@ -1,4 +1,4 @@
-import { RiArchiveStackFill, RiArrowRightSLine, RiArrowUpLine, RiCalendarScheduleFill, RiDownloadCloud2Fill, RiEarthFill, RiMap2Fill, RiCheckFill, RiContractUpDownFill, RiExpandUpDownFill, RiTeamFill, RiDashboard3Fill, RiFileSettingsFill, RiFolder3Fill, RiLinkM, RiPlayFill, RiPriceTag3Fill, RiPuzzle2Fill, RiRestartFill, RiSettings3Fill, RiSkullFill, RiStopFill, RiTimerFill } from '@remixicon/react'
+import { RiArchiveStackFill, RiArrowRightSLine, RiArrowUpLine, RiCalendarScheduleFill, RiDownloadCloud2Fill, RiEarthFill, RiMap2Fill, RiCheckFill, RiContractUpDownFill, RiExpandUpDownFill, RiTeamFill, RiDashboard3Fill, RiFileSettingsFill, RiFolder3Fill, RiLinkM, RiPlayFill, RiPriceTag3Fill, RiPulseFill, RiPuzzle2Fill, RiRestartFill, RiSettings3Fill, RiSkullFill, RiStopFill, RiTimerFill } from '@remixicon/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type GameTemplate, type Server, type GameVariable, type PowerAction, resolveTemplate, variableVisible } from '@hako/shared'
 import { Alert, Badge, Button, EmptyState, Popover, PopoverContent, PopoverTrigger, Segmented, Skeleton, Tooltip, cn, toast } from '@hako/ui'
@@ -14,6 +14,7 @@ import { ServerWorlds } from '../components/server/worlds'
 import { PLAYERS_TAB, ServerConfig } from '../components/server/config'
 import { ServerConsole } from '../components/server/console'
 import { ServerChat } from '../components/server/chat'
+import { CrashCard } from '../components/server/crash'
 import { ServerMap, mapProviders } from '../components/server/map'
 import { DockerWarning } from '../components/docker-warning'
 import { useVariableValue, withDefaults } from '../components/variables-form'
@@ -181,6 +182,7 @@ function ServerView({ id }: { id: string }) {
   const address = serverAddress(s)
   const counts: Partial<Record<Tab, number>> = { worlds: worlds.data?.worlds.length, backups: backups.data?.backups.length, schedules: schedules.data?.schedules.length }
   const offline = s.status === 'offline'
+  const tick = socket.stats.at(-1)?.tick
   return (
     <Page>
       <DockerWarning />
@@ -190,7 +192,7 @@ function ServerView({ id }: { id: string }) {
         <div className={cn('flex min-w-0 flex-1 flex-col justify-between self-stretch', !compact && 'gap-1')}>
           <h1 className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold tracking-tight', compact ? 'text-lg leading-6' : 'text-2xl')}>
             <span className="break-words">{s.name}</span>
-            <StatusBadge status={s.status} />
+            <StatusBadge status={s.status} sleeping={s.sleeping} />
           </h1>
           <div className={cn('flex flex-wrap items-center gap-x-2.5 gap-y-1 text-muted-foreground [&_svg]:size-4 [&_svg]:shrink-0', compact ? 'text-sm [&>*]:min-h-5' : 'text-[0.9375rem] [&>*]:min-h-6')}>
             <span className="flex items-center gap-1.5">
@@ -231,6 +233,17 @@ function ServerView({ id }: { id: string }) {
                 </span>
               </>
             ) : null}
+            {tick && !offline ? (
+              <>
+                <span className="text-subtle-foreground">·</span>
+                <Tooltip content={t('console.mspt', { value: tick.mspt.toFixed(1) })}>
+                  <span className={cn('flex items-center gap-1.5', tick.tps !== null && tick.tps < 15 ? 'text-danger' : tick.tps !== null && tick.tps < 19 ? 'text-warning' : undefined)}>
+                    <RiPulseFill />
+                    <span className="tabular-nums">{tick.tps !== null ? `${tick.tps.toFixed(1)} TPS` : `${tick.mspt.toFixed(1)} MSPT`}</span>
+                  </span>
+                </Tooltip>
+              </>
+            ) : null}
             {s.updates.image && can(s, 'settings') ? (
               <>
                 <span className="text-subtle-foreground">·</span>
@@ -257,10 +270,20 @@ function ServerView({ id }: { id: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!can(s, 'power') ? null : offline ? (
-            <Button variant="accent" loading={power.isPending && power.variables === 'start'} onClick={() => power.mutate('start')}>
-              <RiPlayFill />
-              {t('server.start')}
-            </Button>
+            <>
+              <Button variant="accent" loading={power.isPending && power.variables === 'start'} onClick={() => power.mutate('start')}>
+                <RiPlayFill />
+                {t('server.start')}
+              </Button>
+              {s.sleeping ? (
+                <Tooltip content={t('server.stopSleepingHint')}>
+                  <Button loading={power.isPending && power.variables === 'stop'} onClick={() => power.mutate('stop')}>
+                    <RiStopFill />
+                    {t('server.stop')}
+                  </Button>
+                </Tooltip>
+              ) : null}
+            </>
           ) : (
             <>
               <Button variant="accent" loading={power.isPending && power.variables === 'restart'} onClick={() => power.mutate('restart')}>
@@ -303,6 +326,7 @@ function ServerView({ id }: { id: string }) {
           </Button>
         </Tooltip>
       </div>
+      {tab === 'overview' && offline && s.crash && can(s, 'console') ? <CrashCard server={s} /> : null}
       {tab === 'overview' ? <ServerConsole server={s} socket={socket} compact={compact} chat={game.console.chat ? <ServerChat server={s} socket={socket} chat={game.console.chat} players={game.console.players} avatar={game.players?.avatar} compact={compact} /> : null} /> : null}
       {tab === 'map' ? <ServerMap server={s} game={game} send={socket.send} /> : null}
       {tab === 'config' ? <ServerConfig server={s} game={game} online={socket.players} /> : null}

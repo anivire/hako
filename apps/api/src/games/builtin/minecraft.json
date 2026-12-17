@@ -72,6 +72,63 @@
       ".cache"
     ]
   },
+  "sleep": {
+    "minutes": "{{SLEEP}}",
+    "wake": "minecraft",
+    "motd": "§6{{SERVER_NAME}}\n§7Sleeping. Join to wake it up",
+    "kick": "§eWaking up {{SERVER_NAME}}\n§7Reconnect in a minute"
+  },
+  "tick": {
+    "exec": [
+      "rcon-cli"
+    ],
+    "command": "tick query",
+    "mspt": "Average time per tick: ([\\d.,]+) ?ms",
+    "rate": "Target tick rate: ([\\d.,]+)"
+  },
+  "crash": {
+    "reports": "crash-reports",
+    "title": "^Description: (.+)$",
+    "cause": "^((?:[A-Za-z_$][\\w$]*\\.)+[\\w$]*(?:Exception|Error)\\b.*)$",
+    "folders": [
+      "mods",
+      "plugins"
+    ],
+    "ids": [
+      {
+        "file": "fabric.mod.json",
+        "pattern": "\"id\"\\s*:\\s*\"([^\"]+)\""
+      },
+      {
+        "file": "quilt.mod.json",
+        "pattern": "\"id\"\\s*:\\s*\"([^\"]+)\""
+      },
+      {
+        "file": "META-INF/mods.toml",
+        "pattern": "\\[\\[mods\\]\\][\\s\\S]*?modId\\s*=\\s*[\"']([^\"']+)"
+      },
+      {
+        "file": "META-INF/neoforge.mods.toml",
+        "pattern": "\\[\\[mods\\]\\][\\s\\S]*?modId\\s*=\\s*[\"']([^\"']+)"
+      },
+      {
+        "file": "plugin.yml",
+        "pattern": "^name:\\s*[\"']?([^\"'\\s]+)"
+      },
+      {
+        "file": "paper-plugin.yml",
+        "pattern": "^name:\\s*[\"']?([^\"'\\s]+)"
+      }
+    ],
+    "suspects": [
+      "\\(([a-z][a-z0-9_]{1,63})\\),? Version:",
+      "from mod ([a-z][a-z0-9_-]{1,63})",
+      "Mod '[^']+' \\(([a-z][a-z0-9_-]{1,63})\\)",
+      "Requested by: '([a-z][a-z0-9_-]{1,63})'",
+      "Error occurred while enabling (\\S+)"
+    ],
+    "jars": "^\\s+at .*?~\\[([\\w.+-]+\\.jar)"
+  },
   "worlds": {
     "entry": "{{NAME}}/level.dat",
     "paths": [
@@ -844,6 +901,63 @@
         "url": "https://aka.ms/MinecraftEULA",
         "text": "Minecraft EULA"
       }
+    },
+    {
+      "key": "SLEEP",
+      "name": {
+        "ru": "Засыпать без игроков",
+        "en": "Sleep when empty"
+      },
+      "description": {
+        "ru": "Сервер останавливается, когда на нём никого нет, и освобождает память. Порт продолжает отвечать, а при попытке зайти сервер запускается сам.",
+        "en": "The server stops when nobody is online and frees its memory. The port keeps answering, and the server starts by itself when a player tries to join."
+      },
+      "type": "select",
+      "default": "0",
+      "options": [
+        {
+          "value": "0",
+          "label": {
+            "ru": "Никогда",
+            "en": "Never"
+          }
+        },
+        {
+          "value": "5",
+          "label": {
+            "ru": "Через 5 мин",
+            "en": "After 5 min"
+          }
+        },
+        {
+          "value": "10",
+          "label": {
+            "ru": "Через 10 мин",
+            "en": "After 10 min"
+          }
+        },
+        {
+          "value": "15",
+          "label": {
+            "ru": "Через 15 мин",
+            "en": "After 15 min"
+          }
+        },
+        {
+          "value": "30",
+          "label": {
+            "ru": "Через 30 мин",
+            "en": "After 30 min"
+          }
+        },
+        {
+          "value": "60",
+          "label": {
+            "ru": "Через 60 мин",
+            "en": "After 60 min"
+          }
+        }
+      ]
     },
     {
       "key": "MAP",

@@ -39,6 +39,7 @@ export function requiredPermission(method: string, sub: string, server: ServerRo
     case 'power':
       return 'power'
     case 'command':
+    case 'crash':
       return 'console'
     case 'process':
       return 'settings'

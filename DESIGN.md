@@ -62,7 +62,7 @@ Only these break the token rule:
 
 ### Server statuses
 
-Use `StatusBadge` from `components/server-bits.tsx`, never your own mapping: running `success`, starting and stopping `warning` with a pulsing dot, offline `neutral`.
+Use `StatusBadge` from `components/server-bits.tsx`, never your own mapping: running `success`, starting and stopping `warning` with a pulsing dot, offline `neutral`, sleeping (offline with `Server.sleeping`) `info`.
 
 ## Typography
 

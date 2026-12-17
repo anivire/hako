@@ -1,4 +1,5 @@
 import type {
+  CrashReport,
   AdminUser,
   SessionInfo,
   InviteInfo,
@@ -133,6 +134,9 @@ export const api = {
   power: (id: string, action: PowerAction) => request<{ ok: true }>('POST', `${at(id)}/power`, { action }),
 
   process: (id: string) => get<{ command: string | null }>(`${at(id)}/process`),
+  crash: (id: string) => get<CrashReport>(`${at(id)}/crash`),
+  dismissCrash: (id: string) => request<{ ok: true }>('DELETE', `${at(id)}/crash`),
+  shareCrash: (id: string) => request<{ url: string }>('POST', `${at(id)}/crash/share`),
   usage: (id: string) => get<{ bytes: number }>(`${at(id)}/usage`),
   files: (id: string, path: string) => get<FileEntry[]>(`${at(id)}/files?${p(path)}`),
   searchFiles: (id: string, query: string) => get<FileMatch[]>(`${at(id)}/files/search?q=${encodeURIComponent(query)}`),

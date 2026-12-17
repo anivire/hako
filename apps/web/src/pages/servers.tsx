@@ -409,7 +409,7 @@ function ServerCard({ server, game, stats, color, pick }: { server: Server; game
             ) : null}
           </div>
           <span className="flex shrink-0 items-center gap-1.5">
-            <StatusBadge status={server.status} />
+            <StatusBadge status={server.status} sleeping={server.sleeping} />
             <TileEnd to={`/servers/${server.id}`} on={pick.on} />
           </span>
         </div>
@@ -470,7 +470,7 @@ function ServerRow({ server, game, color, pick }: { server: Server; game: GameTe
         <span className="hidden w-20 shrink-0 text-right font-mono text-xs text-muted-foreground sm:block">{disk}</span>
       </Tooltip>
       <span className="flex w-36 shrink-0 items-center justify-end gap-1.5">
-        <StatusBadge status={server.status} />
+        <StatusBadge status={server.status} sleeping={server.sleeping} />
         <TileEnd to={`/servers/${server.id}`} on={pick.on} />
       </span>
     </Tile>

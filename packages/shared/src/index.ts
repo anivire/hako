@@ -63,6 +63,20 @@ export const mapProviderSchema = z.object({
 export type MapProvider = z.infer<typeof mapProviderSchema>
 export const addonSourcesSchema = z.array(z.object({ source: z.string(), params: z.record(z.string(), z.string()).default({}) }))
 
+export const sleepSchema = z.object({ minutes: z.string(), wake: z.enum(['minecraft']), motd: z.string().max(256).default(''), kick: z.string().max(256).default('') })
+
+export const tickSchema = z.object({ exec: z.array(z.string().min(1)).min(1), command: z.string().min(1), mspt: z.string(), rate: z.string().optional() })
+
+export const crashSchema = z.object({
+  reports: z.string().regex(/^[\w.-]+(\/[\w.-]+)*$/).optional(),
+  title: z.string().optional(),
+  cause: z.string().optional(),
+  folders: z.array(z.string().regex(/^[\w.-]+(\/[\w.-]+)*$/)).default([]),
+  ids: z.array(z.object({ file: z.string().min(1), pattern: z.string() })).default([]),
+  suspects: z.array(z.string()).default([]),
+  jars: z.string().optional(),
+})
+
 export const volumesSchema = z.array(z.object({ path: z.string().startsWith('/'), folder: z.string().regex(/^[\w.-]+$/).refine((f) => f !== '.' && f !== '..') }))
 
 export const backupSpecSchema = z.object({ before: z.array(z.string()).default([]), after: z.array(z.string()).default([]), wait: z.number().int().min(0).max(120).default(5), exclude: z.array(z.string().regex(/^[\w.-]+$/)).default([]) })
@@ -166,6 +180,9 @@ export const gameTemplateSchema = z.object({
   address: z.string().max(256).optional(),
   worlds: worldsSchema.optional(),
   backup: backupSpecSchema.default({ before: [], after: [], wait: 5, exclude: [] }),
+  sleep: sleepSchema.optional(),
+  tick: tickSchema.optional(),
+  crash: crashSchema.optional(),
   startup: z.string().optional(),
   groups: z.array(z.object({ id: z.string(), name: textSchema, description: textSchema.optional(), collapsed: z.boolean().optional() })).default([]),
 })
@@ -231,13 +248,40 @@ export interface Server {
   addons: 'mods' | 'plugins' | null
   address: string | null
   updates: ServerUpdates
+  sleeping: boolean
+  crash: ServerCrash | null
   pack: { id: string; name: string; icon: string | null; loader: PackLoader; minecraft: string; revision: number; outdated: boolean; autoSync: boolean } | null
   access: ServerAccess
   ownerId: number
   createdAt: string
 }
 
+export interface ServerCrash {
+  at: string
+  code: number | null
+}
+
+export interface CrashSuspect {
+  id: string | null
+  name: string
+  path: string
+  enabled: boolean
+}
+
+export interface CrashReport extends ServerCrash {
+  file: string | null
+  title: string | null
+  cause: string | null
+  suspects: CrashSuspect[]
+}
+
+export interface TickStats {
+  tps: number | null
+  mspt: number
+}
+
 export interface ServerStats {
+  tick?: TickStats | null
   at: number
   cpu: number
   memory: number
@@ -260,7 +304,7 @@ export interface QuickStats {
 export type ConsoleMessage =
   | { type: 'log'; data: string }
   | { type: 'history'; data: string }
-  | { type: 'status'; status: ServerStatus; startedAt: string | null }
+  | { type: 'status'; status: ServerStatus; startedAt: string | null; sleeping: boolean; crash: ServerCrash | null }
   | { type: 'stats'; stats: ServerStats }
   | { type: 'players'; players: string[] }
 
