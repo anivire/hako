@@ -249,6 +249,7 @@ export interface Server {
   address: string | null
   updates: ServerUpdates
   sleeping: boolean
+  restartNeeded: boolean
   crash: ServerCrash | null
   pack: { id: string; name: string; icon: string | null; loader: PackLoader; minecraft: string; revision: number; outdated: boolean; autoSync: boolean } | null
   access: ServerAccess

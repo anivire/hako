@@ -187,6 +187,11 @@ function ServerView({ id }: { id: string }) {
     <Page>
       <DockerWarning />
       {s.addons && offline ? <ModpackPending server={s} /> : null}
+      {s.restartNeeded && s.status === 'running' ? (
+        <Alert variant="warning" title={t('server.restartNeeded')} className="mb-6">
+          {t('server.restartNeededHint')}
+        </Alert>
+      ) : null}
       <header className={cn('flex flex-wrap items-center gap-y-4', compact ? 'mb-3 gap-x-3' : 'mb-6 gap-x-4')}>
         <ServerAvatar game={game} values={s.variables} icon={s.icon} size={compact ? 44 : 72} ring="var(--color-background)" />
         <div className={cn('flex min-w-0 flex-1 flex-col justify-between self-stretch', !compact && 'gap-1')}>

@@ -10,7 +10,7 @@ import { servers } from '../db/schema'
 import { requireGame, resolveVariables, serverGame } from '../games/registry'
 import { badRequest } from '../lib/http'
 import type { Progress } from '../lib/jobs'
-import type { ServerRow } from '../runtime/instances'
+import { type ServerRow, instance, statusOf } from '../runtime/instances'
 import { resolveInside } from '../services/files'
 import { addLocalJar } from './local'
 import { type EntryRow, type PackRow, bump, entriesOf, jarFile, loadPack, packTree } from './store'
@@ -229,6 +229,7 @@ export async function syncPack(server: ServerRow, packId: string, progress: Prog
     const target = await resolveInside(server.id, o.path, false)
     if ((await sha1Of(target)) === o.sha1) await fs.rm(target, { force: true })
   }
+  if ((p.fresh.length || p.stale.length || p.changedOverrides.length || p.goneOverrides.length) && statusOf(server.id) === 'running') instance(server.id).restartNeeded = true
   const placed = p.want.filter((w) => !skipped.includes(w.name)).map(({ entry: _entry, ...rest }) => rest)
   const manifest: Manifest = { packId: pack.id, revision: pack.revision, files: placed, overrides: p.extra.map((o) => ({ path: o.path, sha1: o.sha1 })) }
   await fs.writeFile(await resolveInside(server.id, MANIFEST, false), JSON.stringify(manifest, null, 2))

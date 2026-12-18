@@ -22,7 +22,7 @@ import { optionSource } from '../options'
 import { type AppEnv, requireAuth } from '../lib/auth'
 import { badRequest, notFound } from '../lib/http'
 import { parseBody } from '../lib/validate'
-import { type ServerRow, dockerPublishedPorts, dockerResources, hostPortFree, instance, quickStats, runningCommand, crashOf, serverDir, serverPorts, sleepingOf, startedAtOf, statusOf, versionOf } from '../runtime/instances'
+import { type ServerRow, dockerPublishedPorts, dockerResources, hostPortFree, instance, quickStats, runningCommand, crashOf, restartNeededOf, serverDir, serverPorts, sleepingOf, startedAtOf, statusOf, versionOf } from '../runtime/instances'
 import { crashReport, shareCrash } from '../services/crash'
 import { addPlayer, kickPlayer, readPlayers, removePlayer, roster } from '../services/players'
 import { diskUsage } from '../services/usage'
@@ -62,7 +62,7 @@ function publicCrash(id: string): Server['crash'] {
 
 function toServer(row: ServerRow, access: ServerAccess): Server {
   const game = requireGame(row.game)
-  return { id: row.id, name: row.name, game: row.game, memory: row.memory, cpu: row.cpu ?? null, icon: row.icon, variables: row.variables, ports: serverPorts(row, game), status: statusOf(row.id), startedAt: startedAtOf(row.id), version: versionOf(row.id), addons: addonKind(row), address: game.address ? interpolate(game.address, { ...Object.fromEntries(game.variables.map((v) => [v.key, v.default])), ...row.variables }).trim() || null : null, updates: updatesOf(row.id), sleeping: sleepingOf(row.id), crash: publicCrash(row.id), pack: serverPack(row), access, ownerId: row.ownerId, createdAt: row.createdAt }
+  return { id: row.id, name: row.name, game: row.game, memory: row.memory, cpu: row.cpu ?? null, icon: row.icon, variables: row.variables, ports: serverPorts(row, game), status: statusOf(row.id), startedAt: startedAtOf(row.id), version: versionOf(row.id), addons: addonKind(row), address: game.address ? interpolate(game.address, { ...Object.fromEntries(game.variables.map((v) => [v.key, v.default])), ...row.variables }).trim() || null : null, updates: updatesOf(row.id), sleeping: sleepingOf(row.id), restartNeeded: restartNeededOf(row.id), crash: publicCrash(row.id), pack: serverPack(row), access, ownerId: row.ownerId, createdAt: row.createdAt }
 }
 
 async function checkPorts(requested: Record<string, number>, game: ReturnType<typeof requireGame>): Promise<PortCheck[]> {

@@ -296,6 +296,8 @@ export const en: Messages = {
     emptyHint: 'Create your first one with the New server button',
   },
   server: {
+    restartNeeded: 'Restart needed',
+    restartNeededHint: 'The pack was synced while the server was running. The changes apply after a restart.',
     stopSleepingHint: 'Turn off completely: the server stops waking up when players join',
     copied: 'Address copied',
     start: 'Start',

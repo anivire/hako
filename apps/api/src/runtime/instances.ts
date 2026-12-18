@@ -176,6 +176,7 @@ class Instance {
   private render: { id: string; command: string } | null = null
   private cpuCores: number | null = null
   sleeping = false
+  restartNeeded = false
   crash: (ServerCrash & { since: number; log: string }) | null = null
   private runLog = ''
   private runSince = 0
@@ -422,6 +423,7 @@ class Instance {
   private async start(server: ServerRow) {
     if (this.status !== 'offline') return
     this.crash = null
+    this.restartNeeded = false
     this.runLog = ''
     this.runSince = Date.now()
     this.setStatus('starting')
@@ -692,6 +694,10 @@ export function startedAtOf(id: string): string | null {
 
 export function sleepingOf(id: string): boolean {
   return instances.get(id)?.sleeping ?? false
+}
+
+export function restartNeededOf(id: string): boolean {
+  return instances.get(id)?.restartNeeded ?? false
 }
 
 export function crashOf(id: string) {
